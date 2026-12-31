@@ -149,6 +149,31 @@ export function createFactory(M, { low }) {
     b.beam(M.column, [x, 7.6, -8.4], [x, 7.6, 9], 0.14, 0.18);
     for (let z = -8; z < 9; z += 2) b.beam(M.column, [x, 7.6, z], [x, 8.7, z + 1], 0.09);
   }
+  // What every works hall has along its wall: ducts, cable trays, pipes, cabinets, lamps, an extinguisher
+  for (let x = -21; x < 7; x += 2.4) {
+    b.cyl(M.steel2, 0.34, 2.36, [x + 1.2, 7.1, -8.1], [0, 0, Math.PI / 2], 30);
+    b.cyl(M.steel, 0.37, 0.05, [x, 7.1, -8.1], [0, 0, Math.PI / 2], 30);
+  }
+  b.box(M.steel2, 29, 0.05, 0.36, [-6.7, 4.42, -8.55]);
+  for (const z of [-8.37, -8.73]) b.box(M.steel2, 29, 0.1, 0.02, [-6.7, 4.45, z]);
+  for (let i = 0; i < 5; i++) b.cyl(M.rubber, 0.028, 29, [-6.7, 4.47, -8.67 + i * 0.06], [0, 0, Math.PI / 2], 8);
+  for (const [y, m] of [[3.7, M.green], [3.5, M.steel]]) b.cyl(m, 0.05, 29, [-6.7, y, -8.62], [0, 0, Math.PI / 2], 16);
+  for (let x = -20; x < 8; x += 3) for (const y of [3.7, 3.5]) b.box(M.dark, 0.05, 0.13, 0.16, [x, y, -8.68]);
+  for (const x of [-16.5, -4.8, 0.1]) {
+    b.add(softBox(1.0, 2.1, 0.42, 0.02), M.column, [x, 1.1, -8.5]);
+    b.box(M.dark, 0.012, 1.96, 0.012, [x, 1.1, -8.285]);
+    for (const s of [-1, 1]) b.cyl(M.dark, 0.02, 0.12, [x + s * 0.09, 1.15, -8.27], undefined, 10);
+    for (let i = 0; i < 6; i++) b.box(M.dark, 0.3, 0.015, 0.012, [x - 0.25, 1.75 + i * 0.03, -8.283]);
+    b.cyl(M.steel, 0.045, 2.3, [x + 0.3, 3.28, -8.55], undefined, 12);
+  }
+  b.cyl(M.red, 0.09, 0.5, [-2.2, 1.0, -8.55], undefined, 20);
+  b.cyl(M.dark, 0.03, 0.1, [-2.2, 1.3, -8.55], undefined, 10);
+  for (let x = -18; x < 8; x += 6) for (const z of [-5, 1]) {
+    b.cyl(M.steel2, 0.42, 0.32, [x, 7.0, z], undefined, 28, 0.16);
+    b.cyl(M.lampWhite, 0.36, 0.03, [x, 6.85, z], undefined, 28);
+    b.bar(M.dark, [x, 7.15, z], [x, 8.6, z], 0.012, 6);
+  }
+  for (const z of [-3.4, 3.2]) b.add(new THREE.PlaneGeometry(27, 0.1).rotateX(-Math.PI / 2), M.lineY, [-6, 0.02, z]);
   const building = b.build({ cast: false });
   group.add(building);
 
@@ -218,11 +243,24 @@ export function createFactory(M, { low }) {
   funnel.rotateY(Math.PI / 4);
   k.add(funnel, M.steel2, [HX, 2.52, 0]);
   for (const s of [-1, 1]) {
-    k.box(M.steel, 2.16, 0.08, 0.08, [HX, 3.2, s * 1.04]);
-    k.box(M.steel, 0.08, 0.08, 2.16, [HX + s * 1.04, 3.2, 0]);
+    k.bar(M.steel, [HX - 1.06, 3.23, s * 1.05], [HX + 1.06, 3.23, s * 1.05], 0.045, 18); // rolled rim
+    k.bar(M.steel, [HX + s * 1.05, 3.23, -1.06], [HX + s * 1.05, 3.23, 1.06], 0.045, 18);
+    k.box(M.steel, 2.12, 0.1, 0.02, [HX, 3.17, s * 1.065]);
+    k.box(M.steel, 0.02, 0.1, 2.12, [HX + s * 1.065, 3.17, 0]);
+    for (const q of [-0.66, 0, 0.66]) { // folded stiffeners down the plates, weld seams at the corners
+      k.beam(M.steel, [HX + q, 3.12, s * 1.03], [HX + q * 0.45, 1.98, s * 0.46], 0.03, 0.045);
+      k.beam(M.steel, [HX + s * 1.03, 3.12, q], [HX + s * 0.46, 1.98, q * 0.45], 0.045, 0.03);
+    }
+    for (const q of [-1, 1]) k.bar(M.steel, [HX + s * 1.035, 3.18, q * 1.035], [HX + s * 0.43, 1.86, q * 0.43], 0.014, 8);
+    k.beam(M.steel, [HX - 0.78, 2.6, s * 0.79], [HX + 0.78, 2.6, s * 0.79], 0.05, 0.06);
   }
   k.box(M.steel, 0.92, 0.3, 0.92, [HX, 1.82, 0]);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.beam(M.paint, [HX + sx * 0.95, 0.1, sz * 0.95], [HX + sx * 0.8, 2.75, sz * 0.8], 0.1);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    k.beam(M.paint, [HX + sx * 0.95, 0.1, sz * 0.95], [HX + sx * 0.8, 2.75, sz * 0.8], 0.1);
+    k.box(M.paint, 0.26, 0.03, 0.26, [HX + sx * 0.95, 0.03, sz * 0.95]); // foot plate, bolted down
+    for (const q of [-0.09, 0.09]) k.cyl(M.steel, 0.018, 0.05, [HX + sx * 0.95 + q, 0.06, sz * 0.95 + q], undefined, 6);
+    if (sx > 0) k.beam(M.paint, [HX - 0.93, 0.45, sz * 0.93], [HX + 0.93, 0.45, sz * 0.93], 0.06);
+  }
   // Power pack: tank, motor, pump and pipework
   k.add(softBox(1.9, 1.35, 1.5, 0.035), M.paint, [-5.3, 0.9, -0.1]);
   k.cyl(M.green, 0.34, 0.95, [-5.35, 1.95, -0.1], [0, 0, Math.PI / 2], 26);
@@ -277,6 +315,12 @@ export function createFactory(M, { low }) {
   k.box(M.dark, 0.34, 0.025, 0.016, [1.55, 1.4, 0.437]);
   k.box(M.dark, 0.26, 0.025, 0.016, [1.51, 1.34, 0.437]);
   // Low guard rail, well behind the press and never across the view
+  // Welded mesh panels between the posts
+  for (let i = 0; i < 5; i++) {
+    const x = -2.6 + i * 1.9;
+    for (let q = 0.1; q < 1.85; q += 0.1) k.bar(M.dark, [x + q, 0.14, -2.3], [x + q, 1.0, -2.3], 0.0035, 5);
+    for (let y = 0.14; y < 1.02; y += 0.1) k.bar(M.dark, [x + 0.05, y, -2.295], [x + 1.85, y, -2.295], 0.0035, 5);
+  }
   for (let i = 0; i < 6; i++) {
     const x = -2.6 + i * 1.9;
     k.box(M.safety, 0.07, 1.05, 0.07, [x, 0.53, -2.3]);
@@ -397,6 +441,15 @@ export function createFactory(M, { low }) {
     grains(low ? L.fibres * L.phone : L.fibres, grainMaterial(M.grain, uPour, FALL + '/*f*/'), (r) => ({ a: stream(r, 0.44), size: 0.003 + r() * 0.005 }), FIBRE)
   );
   group.add(pour);
+  // Pith that missed: strewn round the hopper, under the conveyor and by the press
+  const still = { uTime: { value: 0 }, uA: { value: 0 }, uB: { value: 0 }, uC: { value: 0 } };
+  const strewn = (n, list) => grains(n, grainMaterial(M.grain, still, 'gPos = aA; gSpin = 0.; /*floor*/'), (r, i) => {
+    const [x, z, w, d, y = 0.016] = list[i % list.length];
+    const q = Math.pow(r(), 1.6);
+    const an = r() * 6.283;
+    return { a: [x + Math.cos(an) * q * w, y, z + Math.sin(an) * q * d], size: 0.003 + r() * r() * 0.011 };
+  });
+  group.add(strewn(9000, [[HX, 0, 1.7, 1.7], [HX + 0.4, 1.3, 1.6, 0.6], [4.1, 0.3, 1.0, 1.2], [-4.4, -1.4, 2.6, 1.2], [4.4, 0, 0.8, 0.42, 1.0]]));
   // Dust: thrown up where the stream lands, and hanging in the light around it
   const dust = new THREE.Group();
   dust.add(
@@ -560,6 +613,16 @@ export function createFactory(M, { low }) {
     for (const s of [-1, 1]) {
       c.box(M.frame, len, 0.2, 0.07, [cx, 0.9, s * 0.52]);
       c.box(M.steel, len, 0.025, 0.09, [cx, 1.01, s * 0.52]);
+    }
+    // Guide rails on brackets keep the blocks in the middle of the belt
+    for (const s of [-1, 1]) {
+      c.bar(M.steel, [a + 0.1, 1.1, s * 0.47], [z - 0.1, 1.1, s * 0.47], 0.013, 12);
+      for (let x = a + 0.4; x < z; x += 0.95) {
+        c.bar(M.steel, [x, 1.1, s * 0.47], [x, 1.1, s * 0.56], 0.009, 8);
+        c.box(M.steel, 0.03, 0.2, 0.012, [x, 1.02, s * 0.562]);
+        c.cyl(M.dark, 0.014, 0.02, [x, 1.1, s * 0.575], [Math.PI / 2, 0, 0], 6);
+      }
+      c.box(M.dark, len, 0.03, 0.03, [cx, 0.815, s * 0.56]); // cable duct
     }
     const legs = Math.max(2, Math.round(len / 1.7));
     for (let i = 0; i < legs; i++) {
@@ -778,8 +841,9 @@ export function createFactory(M, { low }) {
   packMat.name = 'wrapClip';
   packMat.clippingPlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), -LABEL_X)];
   const { bevel: r, uneven } = TUNE.block;
-  const heroGeo = blockGeometry(BLOCK, { n: low ? 24 : 40, r, uneven });
-  const rawGeo = blockGeometry(BLOCK, { n: 14, r, uneven });
+  const { bulge } = TUNE.block;
+  const heroGeo = blockGeometry(BLOCK, { n: 110, r, uneven, bulge, layers: 0.028 });
+  const rawGeo = blockGeometry(BLOCK, { n: 40, r, uneven, bulge, layers: 0.028 });
   const hero = new THREE.Mesh(heroGeo, rawMat);
   hero.castShadow = hero.receiveShadow = true;
   const packGeo = blockGeometry({ w: BLOCK.w + 0.02, h: BLOCK.h + 0.016, d: BLOCK.d + 0.02 }, { n: 16, r: 0.028, uneven: 0.006, chips: 0 });
@@ -789,13 +853,13 @@ export function createFactory(M, { low }) {
   shellMat.clippingPlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), -F), new THREE.Plane(new THREE.Vector3(-1, 0, 0), LABEL_X)];
   const shellGeo = blockGeometry({ w: BLOCK.w + 0.014, h: BLOCK.h + 0.012, d: BLOCK.d + 0.014 }, { n: 10, r: 0.026, uneven: 0.004, chips: 0 });
   // Loose hairs that stick out of the pressed faces
-  const hairs = grains(low ? 500 : 1300, grainMaterial(M.grain, { uTime: { value: 0 }, uA: { value: 0 }, uB: { value: 0 }, uC: { value: 0 } }, 'gPos = aA; gSpin = 0.;'), (q) => {
+  const hairs = grains(5200, grainMaterial(M.grain, { uTime: { value: 0 }, uA: { value: 0 }, uB: { value: 0 }, uC: { value: 0 } }, 'gPos = aA; gSpin = 0.;'), (q) => {
     const f = q();
     const a = (q() - 0.5) * 0.97;
     const e = (q() - 0.5) * 0.97;
     const s = q() > 0.5 ? 0.5 : -0.5;
     const at = f < 0.4 ? [a * BLOCK.w, BLOCK.h / 2 + 0.001, e * BLOCK.d] : f < 0.75 ? [a * BLOCK.w, e * BLOCK.h, s * BLOCK.d] : [s * BLOCK.w, e * BLOCK.h, a * BLOCK.d];
-    return { a: at, size: 0.0012 + q() * 0.0022 };
+    return { a: at, size: 0.0009 + q() * q() * 0.0032 };
   }, FIBRE);
   const heroPack = new THREE.Mesh(packGeo, packMat);
   heroPack.castShadow = true;
@@ -876,14 +940,13 @@ export function createFactory(M, { low }) {
     const down = ss(...C.ram, t) * (1 - ss(C.hold, C.up, t));
     const load = t < C.ram[1] ? Math.pow(seg(C.ram[0], C.ram[1], t), 2.2) : 1 - ss(C.hold, C.hold + 0.05, t); // resistance climbs as the pith tightens
     const feeding = ss(1.02, 1.05, t) * (1 - ss(1.2, 1.24, t));
-    const shake = (load * 0.0042 + feeding * 0.0014) * (t < C.hold ? 1 : 0);
-    const sx = shake * Math.sin(time * 61);
-    mould.position.set(P.x + sx, P.y + shake * 0.5 * Math.sin(time * 83), 0);
-    ram.position.set(P.x - sx, lerp(HIGH, P.y + BLOCK.h, down), 0);
-    needle.rotation.z = 2.2 - 4.1 * load + shake * 40 * Math.sin(time * 47);
+    // The machine stands still: a rattle faster than the frames only reads as a shaking picture
+    mould.position.copy(P);
+    ram.position.set(P.x, lerp(HIGH, P.y + BLOCK.h, down), 0);
+    needle.rotation.z = 2.2 - 4.1 * load;
     const out = ss(...C.gate, t);
     showPress(t < 1.01 ? 'READY' : t < C.ram[0] ? 'FEED' : t < C.ram[1] ? 'PRESS' : t < C.hold ? 'HOLD' : out < 0.5 ? 'RELEASE' : 'OPEN', t < C.ram[0] ? 0 : load);
-    const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(time * 9), 2);
+    const blink = 1; // steady: frames are too far apart for a blinking lamp
     const glow = [t < 1.02 || out > 0.02 ? 1 : 0.06, t > 1.02 && t < C.hold ? (load > 0.72 ? 0.2 : blink) : 0.06, load > 0.72 ? blink : 0.06];
     lamps.forEach((l, i) => {
       l.m.emissiveIntensity = l.on * glow[i];
@@ -913,7 +976,7 @@ export function createFactory(M, { low }) {
     blob.visible = hero.visible && X < PICK + 0.12;
     const stroke = t < C.eject[1] ? foot : lerp(4.15, 2.85, ss(C.eject[1], 1.93, t));
     pusher.position.set(stroke - BLOCK.h, PRESS.y + 0.004, 0);
-    M.lampBlink.emissiveIntensity = TUNE.lamps.amber * (0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 4.2), 3));
+    M.lampBlink.emissiveIntensity = TUNE.lamps.amber;
     // Sealing bar: down on the pack that dwells under it
     const press = ss(2.425, 2.455, t) * (1 - ss(2.485, 2.515, t));
     seal.position.set(SEAL_X, lerp(PRESS.y + 0.93, PRESS.y + BLOCK.h + 0.02, press), 0);
@@ -956,7 +1019,7 @@ export function createFactory(M, { low }) {
     // The roll circles the block; the web leaves it at the corner that is on the way round
     let under = false;
     for (let i = 0; i <= LEAD; i++) under = under || Math.abs(X + PITCH * i - F) < BLOCK.w / 2 + 0.05;
-    const turn = shift * 13 + spin;
+    const turn = shift * 4 + spin; // slow enough to be followed from frame to frame
     ring.rotation.x = turn;
     const ry = RY + Math.cos(turn) * ORBIT;
     const rz = Math.sin(turn) * ORBIT;

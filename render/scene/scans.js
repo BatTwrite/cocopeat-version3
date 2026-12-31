@@ -25,8 +25,8 @@ const painted = { wear: P.wear, dust: P.dust };
 const USE = {
   floor: ['floor', 0.3, 0.9, 0.7, 0.004, 1, { floor: 1 }],
   floorHall: ['floor', 0.3, 0.7, 0.7, 0.003, 1, { floor: 1 }],
-  quay: ['paving', 0.22, 0.95, 0.6, 0.02, 1, { puddle: 0.6 }],
-  ground: ['paving', 0.22, 0.95, 0.6, 0.02, 1, { puddle: 1 }],
+  quay: ['floor', 0.16, 0.95, 0.5, 0.01, 1, { puddle: 0.5, slabs: 5 }],
+  ground: ['floor', 0.16, 0.95, 0.5, 0.01, 1, { puddle: 0.8, slabs: 6 }],
   verge: ['grass', 0.16, 0.9, 0.3, 0.05, 1, { roll: 1 }],
   road: ['asphalt', 0.4, 0.9, 0.5, 0.012, 1, { roll: 1 }],
   line: ['asphalt', 0.4, 0.9, 0.3, 0.008, 1],
@@ -62,6 +62,7 @@ const USE = {
   white: ['grime', 0.12, 0.2, 0.5, 0, 0, { wear: 0.02, rust: 0.25, rustH: 12 }],
   container: ['grime', 0.3, 0.3, 0.6, 0.002, 0, { inside: 1, wear: 0.012, rust: TUNE.containerRust, rustH: 1.4 }],
   containerDark: ['grime', 0.3, 0.35, 0.6, 0.002, 0, { wear: 0.012, rust: TUNE.containerRust, rustH: 1.4 }],
+  boxPaint: ['grime', 0.3, 0.42, 0.6, 0.002, 0, { vary: 1, wear: 0.012, rust: 0.42, rustH: 2.4, foot: -1.45 }],
   boxSide: ['grime', 0.2, 0.4, 0.5, 0, 1, { vary: 1 }],
   boxDoor: ['grime', 0.2, 0.4, 0.5, 0, 1, { vary: 1 }],
 };
@@ -82,20 +83,20 @@ function applyScan(m, [name, scale, col, rough, relief, macro, x = {}], maps) {
     if (x.roll) Object.assign(s.uniforms, ROLL);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec4 aE; ${x.roll ? 'uniform float uRoll;' : ''} varying vec4 vE; varying vec3 vScanP, vScanN, vWP, vWN;`)
+        attribute vec4 aE; ${x.roll ? 'uniform float uRoll;' : ''} varying vec4 vE; varying vec3 vScanP, vScanN, vWP, vWN; varying float vFoot;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vScanP = position; vScanN = normal; vE = aE;
+        vScanP = position; vScanN = normal; vE = aE; vFoot = position.y;
         ${x.roll ? 'vScanP.x += uRoll;' : ''}
         { mat4 im = modelMatrix;
         #ifdef USE_INSTANCING
-          im = modelMatrix * instanceMatrix; ${x.vary ? 'vScanP += instanceMatrix[3].xyz * .37;' : ''}
+          im = modelMatrix * instanceMatrix; ${x.vary ? 'vScanP.xz += instanceMatrix[3].xz * .37 + instanceMatrix[3].y * 1.7; vScanP.y += fract(instanceMatrix[3].x * .173 + instanceMatrix[3].z * .391) * 7.;' : ''}
         #endif
         vWP = (im * vec4(position, 1.)).xyz; vWN = normalize(mat3(im) * normal); }`);
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec4 vE; varying vec3 vScanP, vScanN, vWP, vWN;
+        varying vec4 vE; varying vec3 vScanP, vScanN, vWP, vWN; varying float vFoot;
         uniform sampler2D uScan, uScanHr, uGrime;
         ${mir ? 'uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirK, uMirG;' : ''}
         vec2 scanUv, scanDx, scanDy; vec3 scanHr; float xWear = 0., xMatte = 0., xWet = 0.;
@@ -120,7 +121,7 @@ function applyScan(m, [name, scale, col, rough, relief, macro, x = {}], maps) {
         ${x.fibre ? `{ float a = grime(mp * .9, .9), b = grime(mp * .33 + .4, .33);
           diffuseColor.rgb *= mix(vec3(.62,.55,.5), vec3(1.3,1.2,1.05), smoothstep(.75, 1.3, a)) * mix(vec3(1.12,.92,.82), vec3(.85,.9,.92), smoothstep(.8, 1.2, b)); }` : ''}
         ${x.rust ? `{ float st = grime(vec2(mp.x * .53, mp.y * .035), .53) * .6 + grime(mp * vec2(.21, .12) + .7, .21) * .5;
-          float low = 1. - smoothstep(0., ${f(x.rustH)}, vScanP.y); float side = 1. - smoothstep(.7, .95, sn.y);
+          float low = 1. - smoothstep(${f(x.foot || 0)}, ${f((x.foot || 0) + x.rustH)}, ${x.vary ? 'vFoot' : 'vScanP.y'}); float side = 1. - smoothstep(.7, .95, sn.y);
           float ru = smoothstep(1.14 - low * .2, 1.4 - low * .16, st) * ${f(x.rust)} * mix(.5, 1., side);
           float sp2 = smoothstep(1.2, 1.4, grime(mp * .8 + .2, .8)) * low * ${f(x.rust)};
           ru = clamp(max(ru, sp2), 0., 1.);
@@ -146,6 +147,12 @@ function applyScan(m, [name, scale, col, rough, relief, macro, x = {}], maps) {
           float tone = grime(floor(q / J) * .173 + .05, .0001);
           diffuseColor.rgb *= mix(.9, 1.08, clamp(tone - .5, 0., 1.)) * mix(vec3(1.), vec3(.82,.81,.8), st) * mix(1., .6, oil);
           diffuseColor.rgb *= 1. - .5 * jn; xMatte = jn; xWet = oil * .5; }` : ''}
+        ${x.slabs ? `{ // poured slabs: sealed joints, every slab a little different, tyre marks along x
+          vec2 q = vWP.xz; float J = ${f(x.slabs)}; vec2 jd = (.5 - abs(fract(q / J) - .5)) * J; float aa = max(length(fwidth(q)), .002);
+          float jn = (1. - smoothstep(.01, .016 + aa, min(jd.x, jd.y))) * min(1., .02 / aa + .12);
+          float tone = grime(floor(q / J) * .173 + .05, .0001), st = smoothstep(1.02, 1.5, grime(q * .06 + .2, .06));
+          float ty = smoothstep(1.05, 1.5, grime(vec2(q.x * .012, q.y * .55), .5)) * smoothstep(.8, 1.2, grime(q * .03 + .6, .03));
+          diffuseColor.rgb *= mix(.8, 1.12, clamp(tone - .5, 0., 1.)) * mix(1., .72, st) * mix(1., .6, ty) * (1. - .6 * jn); xMatte = max(xMatte, jn); }` : ''}
         ${x.puddle ? `{ float lv = grime(vWP.xz * .021 + .37, .021) * .65 + grime(vWP.xz * .067, .067) * .35;
           xWet = smoothstep(1.13, 1.2, lv) * ${f(x.puddle * TUNE.puddles)};
           diffuseColor.rgb *= 1. - .22 * smoothstep(1.0, 1.15, lv); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .45, xWet); }` : ''}`

@@ -12,13 +12,14 @@ const SMALL = 0.25; // size of the small copies, as a share of the frame
  * `over` lies on `canvas` and holds the next frame. Between two frames that differ little only its opacity
  * changes, which costs no drawing. Frames that differ a lot are switched, because blending would show double edges.
  */
-export function createPlayer(canvas, over, { phone }) {
+export function createPlayer(canvas, over, hold, { phone }) {
   const g = canvas.getContext('2d', { alpha: false });
   const g2 = over.getContext('2d', { alpha: false });
-  const AHEAD = phone ? 12 : 20;
-  const BEHIND = phone ? 6 : 10;
+  const AHEAD = phone ? 9 : 16;
+  const BEHIND = phone ? 4 : 8;
   const JOBS = Math.max(2, Math.min(phone ? 4 : 6, (navigator.hardwareConcurrency || 4) - 1));
-  const maxDpr = phone ? 1.25 : 1.5;
+  const MAX_DPR = 2;
+  const MAX_WIDE = 1440; // pixels of the canvas
   let set = null;
   let blobs = []; // compressed frames
   let still = []; // 0, or place in the clip (0..1] of a clip that is one still picture
@@ -27,6 +28,7 @@ export function createPlayer(canvas, over, { phone }) {
   let state = new Uint8Array(0); // 0 nothing, 1 being decoded, 2 ready, 3 broken
   let starts = {};
   let total = 0;
+  let stale = new Uint8Array(0);
   let jobs = 0;
   let era = 0;
   let at = 0;
@@ -69,6 +71,7 @@ export function createPlayer(canvas, over, { phone }) {
     big = new Array(total).fill(null);
     small = new Array(total).fill(null);
     state = new Uint8Array(total);
+    stale = new Uint8Array(total);
     jobs = 0;
     lo = 0;
     hi = -1;
@@ -86,6 +89,7 @@ export function createPlayer(canvas, over, { phone }) {
     try { b = await createImageBitmap(blobs[i]); } catch { /* counted as broken below */ }
     if (mine !== era) { b?.close(); return; }
     jobs--;
+    if (stale[i]) { stale[i] = 0; state[i] = 0; b?.close(); pump(); return; }
     if (b) {
       stats.decodeMs += performance.now() - t0;
       stats.decoded++;
@@ -132,7 +136,7 @@ export function createPlayer(canvas, over, { phone }) {
     sx = (set.w - sw) / 2;
     sy = (set.h - sh) / 2;
     // Never more pixels than the frame has: the graphics chip does the rest of the enlarging
-    const cw = Math.max(2, Math.round(Math.min(W * Math.min(window.devicePixelRatio || 1, maxDpr), sw) * scale));
+    const cw = Math.max(2, Math.round(Math.min(W * Math.min(window.devicePixelRatio || 1, MAX_DPR), sw, MAX_WIDE) * scale));
     const ch = Math.max(2, Math.round((cw * sh) / sw));
     if (canvas.width === cw && canvas.height === ch) return;
     canvas.width = over.width = cw;
@@ -151,7 +155,7 @@ export function createPlayer(canvas, over, { phone }) {
     const b = full ? big[at] : small[at];
     if (!b) { stats.late++; return; } // the last picture stays
     if (!full) stats.smallShown++;
-    const f = full ? 1 : b.width / set.w;
+    const f = b.width / set.w; // light copy, small copy and full picture differ in size
     let x = sx, y = sy, w = sw, h = sh;
     if (still[at]) {
       const z = 1 + 0.08 * still[at];
@@ -176,7 +180,8 @@ export function createPlayer(canvas, over, { phone }) {
       this.base(i, speed);
       if (!blend) { fade(0); return; }
       if (top !== i + 1) {
-        g2.drawImage(big[i + 1], sx, sy, sw, sh, 0, 0, over.width, over.height);
+        const f = big[i + 1].width / set.w;
+        g2.drawImage(big[i + 1], sx * f, sy * f, sw * f, sh * f, 0, 0, over.width, over.height);
         top = i + 1;
       }
       fade(part);
@@ -190,6 +195,36 @@ export function createPlayer(canvas, over, { phone }) {
       rush = rush ? speed > 55 : speed > 80; // two limits, so it does not switch to and fro
       paint();
       pump();
+    },
+    /** Exchanges the frames of a whole clip, so that no two qualities are ever mixed inside one. null: back to the light copy. */
+    improve(id, frames) {
+      const s = starts[id];
+      if (still[s.at]) return; // this clip runs on a single still picture
+      const list = frames || set.clips.find((c) => c.id === id).frames;
+      list.forEach((b, k) => {
+        const i = s.at + k;
+        blobs[i] = b;
+        if (state[i] === 2) free(i);
+        else if (state[i] === 1) stale[i] = 1; // the old version is being decoded right now
+        if (i === top) top = -1;
+      });
+      if (at >= s.at && at < s.at + s.n) drawnBig = false;
+      pump();
+    },
+    /** Keeps the picture on the screen while the film goes somewhere else; thaw() fades it out. */
+    freeze() {
+      if (drawn < 0) return;
+      hold.width = canvas.width;
+      hold.height = canvas.height;
+      const h = hold.getContext('2d', { alpha: false });
+      h.drawImage(canvas, 0, 0);
+      if (topMix > 0) { h.globalAlpha = topMix; h.drawImage(over, 0, 0); }
+      hold.style.transition = 'none';
+      hold.style.opacity = 1;
+    },
+    thaw(ms) {
+      hold.style.transition = `opacity ${ms}ms ease-out`;
+      hold.style.opacity = 0;
     },
     /** Decodes every frame once and keeps the small copies. Phones keep every second one. */
     async warm(onStep) {
@@ -207,14 +242,14 @@ export function createPlayer(canvas, over, { phone }) {
           try { b = await createImageBitmap(blobs[i], opt); } catch { /* this frame does without */ }
           if (mine !== era) { b?.close(); return; }
           if (b) for (let k = 0; k < step && i + k < total; k++) small[i + k] = b;
-          onStep(++done / n);
+          onStep(++done / n, set.clips.find((c) => i < starts[c.id].at + c.count).id);
         }
       }));
     },
     /** Resolves when the frames from..to are decoded (or known to be broken). */
-    ready(from, to, onStep = () => {}) {
-      at = from;
-      dir = 1;
+    ready(from, to, onStep = () => {}, stay = false) {
+      if (!stay) at = from;
+      if (!stay) dir = 1;
       rush = false;
       pump();
       return new Promise((ok) => {

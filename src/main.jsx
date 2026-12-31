@@ -8,5 +8,6 @@ import App from './App.jsx';
 // A refresh always starts the story at the beginning, behind the loader
 window.history.scrollRestoration = 'manual';
 window.scrollTo(0, 0);
+document.fonts.load('400 40px Anton').then(() => document.getElementById('loader')?.classList.add('has-type'), () => {});
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);

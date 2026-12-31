@@ -19,6 +19,7 @@ const [setName = 'wide', scene = 'world', only] = args.filter((a) => !a.startsWi
 const test = flags.includes('--test');
 const force = flags.includes('--force') || test;
 const S = SETS[setName];
+const samples = +(flags.find((f) => f.startsWith('--samples='))?.split('=')[1] || 32); // pictures per frame
 const out = path.join(here, 'out', test ? 'test' : setName);
 sharp.concurrency(4);
 
@@ -41,7 +42,7 @@ const sink = http.createServer((q, r) => {
 }).listen(0);
 const post = `http://localhost:${sink.address().port}`;
 const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu', '--disable-web-security', '--disable-background-timer-throttling'] });
-const page = await browser.newPage({ viewport: { width: Math.max(S.w, 800), height: S.h } });
+const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log('  page:', m.text().slice(0, 400)));
 page.on('pageerror', (e) => console.log('  page error:', e.message));
 let code = 0;
@@ -52,7 +53,7 @@ try {
   await page.goto(`http://localhost:${port}/`);
   await Promise.race([page.waitForFunction('window.ready', null, { timeout: 25000 }), broken]);
   const t0 = Date.now();
-  const info = await Promise.race([page.evaluate(([a, b]) => window.prepare(a, b), [setName, scene]), broken]);
+  const info = await Promise.race([page.evaluate(([a, b, n]) => window.prepare(a, b, n), [setName, scene, samples]), broken]);
   console.log(info.gpu, `ready in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   const [clip, range] = (only || '').split(':');
   for (const c of info.clips) {

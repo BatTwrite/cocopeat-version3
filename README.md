@@ -1,4 +1,4 @@
-# GAIA'S HAW: V10 scroll film
+# GAIA'S HAW: scroll film
 
 React + Vite. Pre-rendered frame sequences are drawn on one canvas and driven by scrolling; all text, cards and the form are HTML.
 
@@ -6,34 +6,42 @@ React + Vite. Pre-rendered frame sequences are drawn on one canvas and driven by
     npm run dev                 # development
     npm run build               # finished site in dist/ (static, any web host)
     npm run verify              # all checks in Edge, pictures in shots/ (build first)
-    npm run verify -- mobile    # one part: pacing fps-desktop fps-mobile first swipe edges sizes desktop mobile form modes
+    npm run verify -- mobile    # one part: pace-desktop pace-mobile fps-desktop fps-mobile first swipe jumps edges sizes desktop mobile steady form modes
 
 | Where | What |
 | --- | --- |
 | `src/data/content.js` | All copy, figures, scroll length and card side of each stage |
+| `src/config.js` | Email, WhatsApp number and profiles. **Empty: to be filled in by the client** |
 | `src/film/` | `load.js` download with real progress, `player.js` decoding and drawing, `engine.js` scroll, intro, jumps |
-| `public/film/` | Frames: `wide` 1280×720 (under 20 MB), `tall` 720×1360 (under 8 MB). A visitor loads one of the two |
+| `public/film/` | Frames: `wide` 1600x900 and `tall` 900x1700. A visitor uses one of the two. `<clip>.*.bin` is the light copy, `<clip>.full.*.bin` the full pictures |
 | `render/` | Makes the frames from 3D scenes. Not part of the site. `sh render/all.sh` renders everything and packs it |
 
 ## Pacing
 `PACE` in `content.js` sets how much scrolling a stage takes (separately for wide and upright screens) and when its card and giant word come and go.
-`LERP` and `LIMIT` in `engine.js` set the one smoothing and the top speed. `npm run verify -- pacing` measures how long each card can be read.
+`engine.js`: `LERP` is the one smoothing. `FASTEST` is the least time a stage takes however hard somebody scrolls, `LEAD` how far a flick may run ahead, `GLIDE` the longest move of a dot, Next or Previous. `npm run verify -- pace-desktop pace-mobile` measures all of it with real wheel and finger input.
 
 ## Swapping in a filmed or AI-generated clip
-Export it as WebP frames named `0000.webp`, `0001.webp`, ... in `render/out/wide/<clip>/` (1280×720) and `render/out/tall/<clip>/` (720×1360),
-with the number of frames that `render/shots.js` gives for it, then run `node render/pack.mjs`. Save them in high quality: the packer compresses them itself.
+Export it as WebP frames named `0000.webp`, `0001.webp`, ... in `render/out/wide/<clip>/` (1600x900) and `render/out/tall/<clip>/` (900x1700),
+with the number of frames that `render/shots.js` gives for it (`count`), then run `node render/pack.mjs`. Save them in high quality: the packer compresses them itself.
 
-## Size budget
-`render/shots.js` holds the frame counts (60 to 90 for each clip on computers; on phones 30 to 45 for the last six clips, to stay under 8 MB) and the download budgets. `pack.mjs` picks the highest WebP quality that
-stays inside them and prints frames, MB and triangles per stage. The browser gets pictures only: no glTF, no three.js, no triangles.
+## Frames, size and downloads
+`render/shots.js` holds frame counts, sizes and quality. Every frame is the average of 32 pictures (`--samples=` in `export.mjs`) that differ in pixel position, sun, sky, lens and moment. That gives the soft shadows, the dark corners, the clean edges and the motion blur.
+A light copy of the whole film loads first (`budget`). The full pictures (`quality`) then stream one stage at a time: the stage on the screen, then the next ones. Stages nobody comes near are not downloaded. With Save-Data, on 2G/3G or below 3 Mbit/s the light copy stays.
+`node render/pack.mjs` prints the megabytes of every stage; `node render/pack.mjs tall` packs one set only. The browser gets pictures only: no three.js, no triangles.
+
+## Keeping it steady
+- Same quality and same spacing for every frame of a clip. Varying either shows as shimmer or stutter.
+- The two versions of a stage are exchanged as a whole: off the screen, or with a fade while the film stands still.
+- `ends` in `shots.js` is the speed at both ends of a stage and must match its neighbour, or the film brakes at the cut.
+- No vibration, bounce or blinking faster than the frames: it turns into a random wobble. `npm run verify -- steady` checks slow scrolling.
 
 ## Before launch
 - `content.js`, `todo: true`: moisture, EC and sieve size show "To be confirmed" until values from a lab report are filled in.
-- `content.js`, `check: true`, and the hero line: 5 : 1, 70–75 L and "70+ litres of life" come from the brief and have not been verified.
+- `content.js`, `TODO(verify)`: 5 : 1, 70–75 L and "70+ litres of life" come from the brief and have not been verified.
 - 4,800 blocks × 5 kg is 24 t net: check it against the payload and road limits of the shipping line.
-- `socials` in `content.js`: icons are shown but are not links until addresses are filled in.
+- `src/config.js`: email, WhatsApp number and profiles. Until then the send buttons are off and say "Contact details coming soon".
 - `index.html`: put the full site address in front of `og.jpg`, or social networks will not find the picture.
-- The form does not send anything. It prepares a summary to copy. The place to connect a service is `prepare` in `Enquiry.jsx`.
+- The form has no server: it opens the visitor's own mail program or WhatsApp with the enquiry filled in.
 - Let the host cache `film/*.bin` for a long time: their names change with their contents.
 
 ## Memory

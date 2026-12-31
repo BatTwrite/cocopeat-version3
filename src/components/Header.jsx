@@ -21,8 +21,8 @@ export default function Header({ goTo, hidden }) {
         {open ? 'Close' : 'Menu'}
       </button>
       <nav id="menu" aria-label="Main">
-        <a href="#process" onClick={go('pour')}>Our process</a>
-        <a href="#products" onClick={go('product')}>Products</a>
+        <a href="#process" onClick={go('origin')}>Our process</a>
+        <a href="#product" onClick={go('product')}>Product</a>
       </nav>
       <a className="btn btn--solid" href="#enquiry" onClick={go('enquiry')}>Get a quote</a>
     </header>

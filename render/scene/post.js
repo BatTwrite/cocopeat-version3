@@ -178,6 +178,15 @@ export function createPost(renderer) {
     }`,
     u
   );
+  // Offline exposure: many pictures of one frame, each added to `sum` (see expose() in world.js)
+  const sum = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, depthBuffer: false });
+  const add = pass(
+    `varying vec2 vUv; uniform sampler2D t, t2; uniform float k, uMix; uniform vec2 uWipe;
+    vec3 ok(vec3 c){ return any(isnan(c)) || any(isinf(c)) ? vec3(0.) : clamp(c, 0., 14.); }
+    void main(){ vec3 c = ok(texture2D(t, vUv).rgb); if (uMix > 0.) c = mix(c, ok(texture2D(t2, vUv).rgb), smoothstep(-.04, .04, uWipe.y * (uWipe.x - vUv.x))); gl_FragColor = vec4(c * k, 1.); }`,
+    { t: { value: main.texture }, t2: { value: alt.texture }, k: { value: 1 }, uMix: { value: 0 }, uWipe: { value: new THREE.Vector2() } },
+    { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
+  );
   const VP = new THREE.Matrix4();
   const prevVP = new THREE.Matrix4();
   const prevSub = new THREE.Vector3();
@@ -206,7 +215,39 @@ export function createPost(renderer) {
   };
 
   return {
+    /** One of the n pictures a frame is made of. */
+    expose(scene, camera, { mix, wipe, swap }, first, n) {
+      renderer.setRenderTarget(main);
+      renderer.render(scene, camera);
+      const a = add.material.uniforms;
+      a.uMix.value = mix;
+      a.k.value = 1 / n;
+      if (wipe) a.uWipe.value.set(wipe.at, wipe.dir);
+      if (mix > 0) {
+        swap();
+        renderer.setRenderTarget(alt);
+        renderer.render(scene, camera);
+      }
+      renderer.setRenderTarget(sum);
+      if (first) { renderer.setClearColor(0, 0); renderer.clear(); }
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      add.render(renderer);
+      renderer.autoClear = auto;
+    },
+    /** Lamp bloom, ACES and grade over the finished exposure. */
+    develop() {
+      const b = bright.material.uniforms;
+      b.t.value = u.t.value = sum.texture;
+      b.uMix.value = u.uMix.value = u.uDof.value = u.uAO.value = u.uBlur.value = u.uFx.value = 0;
+      to(b1t, bright);
+      soften(b1t, b2, b1);
+      soften(b1, b2t, b2);
+      u.uBloom.value = P.bloomStrength;
+      to(null, final);
+    },
     resize(w, h) {
+      sum.setSize(w, h);
       main.setSize(w, h);
       alt.setSize(w, h);
       const r = (x, d) => Math.max(2, Math.round(x / d));

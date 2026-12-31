@@ -10,6 +10,8 @@ export const SEA_Y = -2.2;
 export const QUAY_Z = -12;
 const SHIP = { x: CRANE_X - 1.4, z: QUAY_Z - 1.4 - 9, half: 56, beam: 9 };
 const DECK = 5.4;
+const NAME_X = 6.8; // the ship's name: between the legs of the crane, and amidships at sea
+const BAY = (b) => 1.4 + (b - 3) * 12.7; // middle of a stack of containers on deck
 const HERO = new THREE.Vector3(1.4, DECK + 0.4 + 2 * (BOX.H + 0.04), 7.5); // slot in ship space
 
 /* Lofted hull: half-beam as a function of length and height. */
@@ -121,24 +123,40 @@ function createShip(M) {
     k.box(M.dark, 0.5, 1.5, 0.35, [47.2, DECK - 1.4, s * (halfBeam(47.2, DECK - 1.4) + 0.08)]);
     k.box(M.dark, 1.5, 0.35, 0.35, [47.2, DECK - 2.1, s * (halfBeam(47.2, DECK - 2.1) + 0.08)]);
     // Draught marks
-    for (const x of [-52, 0, 40]) for (let i = 0; i < 6; i++) k.box(M.white, 0.28, 0.16, 0.03, [x, 1.2 + i * 0.42, s * (halfBeam(x, 1.2 + i * 0.42) + 0.02)]);
+    for (const x of [-52, -22, 40]) for (let i = 0; i < 6; i++) k.box(M.white, 0.28, 0.16, 0.03, [x, 1.2 + i * 0.42, s * (halfBeam(x, 1.2 + i * 0.42) + 0.02)]);
   }
   k.bar(M.white, [50, DECK, 0], [50, DECK + 7, 0], 0.14);
+  k.add(new THREE.SphereGeometry(1, 24, 16).scale(6, 1.7, 1.6), M.hullLow, [46.5, -1.1, 0]); // bulbous bow
+  for (const s of [-1, 1]) {
+    // Rail right round the deck, scuppers, portholes, vents and bollards
+    for (let i = 0; i < 46; i++) {
+      const x0 = -55 + i * 2.35;
+      const x1 = x0 + 2.35;
+      const z0 = s * (halfBeam(x0, DECK) - 0.15);
+      const z1 = s * (halfBeam(x1, DECK) - 0.15);
+      for (const y of [1.25, 1.62, 1.98]) k.bar(M.white, [x0, DECK + y, z0], [x1, DECK + y, z1], 0.025, 5);
+      k.bar(M.white, [x0, DECK + 0.9, z0], [x0, DECK + 1.98, z0], 0.03, 5);
+      if (i % 4 === 1) k.box(M.dark, 0.7, 0.16, 0.05, [x0, DECK - 0.05, s * (halfBeam(x0, DECK - 0.05) + 0.01)]);
+    }
+    for (let i = 0; i < 9; i++) k.cyl(M.cabin, 0.2, 0.06, [-53 + i * 1.5, DECK - 1.1, s * (halfBeam(-53 + i * 1.5, DECK - 1.1) + 0.02)], [Math.PI / 2, 0, 0], 16);
+    for (const x of [44, 48, -54]) for (const q of [0, 0.7]) k.cyl(M.dark, 0.16, 0.7, [x + q, DECK + 0.35, s * (halfBeam(x + q, DECK) - 0.9)], undefined, 14);
+    for (let b = 0; b < 7; b++) k.cyl(M.white, 0.28, 1.1, [BAY(b) - 6.35, DECK + 0.55, s * (Math.min(8.4, halfBeam(BAY(b), DECK)) - 0.35)], undefined, 14);
+  }
   k.cyl(M.dark, 0.8, 1.4, [47, DECK + 0.7, 2], [Math.PI / 2, 0, 0]);
   k.cyl(M.dark, 0.8, 1.4, [47, DECK + 0.7, -2], [Math.PI / 2, 0, 0]);
   for (const s of [-1, 1]) {
-    const name = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.75), M.shipName);
-    name.position.set(20, DECK - 1.2, s * (halfBeam(20, DECK - 1.2) + 0.05));
+    const name = new THREE.Mesh(new THREE.PlaneGeometry(20, 2.5), M.shipName);
+    name.position.set(NAME_X, DECK - 0.65, s * (halfBeam(NAME_X, DECK - 0.65) + 0.05));
     name.rotation.y = s > 0 ? 0 : Math.PI;
     g.add(name);
   }
   // Hatch covers + lashing bridges
   for (let b = 0; b < 7; b++) {
-    const x = -34 + b * 11.8;
+    const x = BAY(b);
     const w = Math.min(17, 2 * halfBeam(x + 5.5, DECK) - 0.7);
-    k.box(M.paintDark, 11.2, 0.36, w, [x, DECK + 0.18, 0]);
-    for (const y of [1.6, 3, 4.4]) k.box(M.paintDark, 0.5, 0.12, w, [x - 5.9, DECK + y, 0]);
-    for (let z = -w / 2 + 0.1; z <= w / 2; z += 2.45) k.box(M.paintDark, 0.22, 4.4, 0.16, [x - 5.9, DECK + 2.2, z]);
+    k.box(M.paintDark, 12.1, 0.36, w, [x, DECK + 0.18, 0]);
+    for (const y of [1.6, 3, 4.4]) k.box(M.paintDark, 0.4, 0.12, w, [x - 6.35, DECK + y, 0]);
+    for (let z = -w / 2 + 0.1; z <= w / 2; z += 2.45) k.box(M.paintDark, 0.22, 4.4, 0.16, [x - 6.35, DECK + 2.2, z]);
   }
   g.add(k.build());
 
@@ -153,7 +171,7 @@ function createShip(M) {
   const col = new THREE.Color();
   let i = 0;
   for (let b = 0; b < 7; b++) {
-    const x = -34 + b * 11.8;
+    const x = BAY(b);
     const rows = Math.min(7, Math.floor((2 * halfBeam(x + 5.5, DECK)) / 2.5));
     for (let q = rows - 1; q >= 0; q--) { // quay side first: nearest the camera, so it hides the rest early
       const z = (q - (rows - 1) / 2) * 2.5;
@@ -336,6 +354,12 @@ export function createPort(M, { low }) {
     for (let z = -42; z < 17; z += 5) {
       c.box(C, 3.6, 0.25, 0.25, [0, TOP + 1.6, z]);
       if (z < 12) c.beam(C, [-1.7, TOP + 1.6, z], [1.7, TOP + 1.6, z + 5], 0.12);
+      for (const x of [-1.7, 1.7]) if (z < 12) { // lattice on top of both booms
+        c.beam(C, [x, TOP + 1.7, z], [x, TOP + 3.5, z + 2.5], 0.14);
+        c.beam(C, [x, TOP + 3.5, z + 2.5], [x, TOP + 1.7, z + 5], 0.14);
+        c.beam(C, [x, TOP + 3.5, z - 2.5], [x, TOP + 3.5, z + 2.5], 0.2);
+        c.beam(C, [-1.7, TOP + 3.5, z + 2.5], [1.7, TOP + 3.5, z + 2.5], 0.12);
+      }
     }
     // Walkway with handrail along the boom
     c.box(M.dark, 0.8, 0.05, 58, [2.45, TOP + 1, -13]);
@@ -353,6 +377,12 @@ export function createPort(M, { low }) {
     for (const x of [-8.6, 8.6]) for (const z of [-9.4, 9.4]) for (const y of [7, 13.8, 20]) c.box(C, 1.24, 0.12, 1.24, [x, y, z]);
     c.cyl(M.steel2, 0.95, 0.35, [-8.6, 3.6, 10.2], [Math.PI / 2, 0, 0], 28);
     c.cyl(M.dark, 0.8, 0.42, [-8.6, 3.6, 10.2], [Math.PI / 2, 0, 0], 24);
+    for (const x of [-8.6, 8.6]) for (const s of [-1, 1]) { // ladders, cable trays and plate seams on the legs
+      for (const q of [-0.22, 0.22]) c.bar(M.steel, [x + q, 2.6, s * 9.4 + 0.56], [x + q, 24, s * 9.4 + 0.56], 0.02, 6);
+      for (let y = 2.7; y < 24; y += 0.32) c.bar(M.steel, [x - 0.22, y, s * 9.4 + 0.56], [x + 0.22, y, s * 9.4 + 0.56], 0.013, 5);
+      for (const y of [4.6, 9.4, 11.4, 16.6, 18.4]) c.box(C, 1.02, 0.05, 1.02, [x, y, s * 9.4]);
+      c.box(M.dark, 0.05, 20, 0.2, [x + 0.53, 12.5, s * 9.4 - 0.2]);
+    }
     for (const x of [-5, 0, 5]) c.box(M.lampWhite, 0.6, 0.18, 0.4, [x, 20.95, -9.4]);
     c.box(M.paint, 5, 3, 6, [0, TOP + 3.2, 12]);
     c.box(M.lampRed, 0.5, 0.5, 0.5, [0, 38.3, -8]);
@@ -400,9 +430,9 @@ export function createPort(M, { low }) {
   const trolley = tk.build();
   const spreader = createSpreader(M, M.crane);
   const ropes = [];
-  for (const x of [-1, 1])
+  for (const x of [-1.05, -0.95, 0.95, 1.05])
     for (const z of [-0.6, 0.6]) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), M.dark);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 8), M.steel);
       m.userData = { x, z };
       ropes.push(m);
       port.add(m);
@@ -455,9 +485,9 @@ export function createPort(M, { low }) {
     const k = Math.max(0, t - 7.02);
     const sailed = 170 * Math.pow(Math.min(k, 0.6), 2) + (k > 0.6 ? (k - 0.6) * 204 : 0);
     const sailing = ss(7.02, 7.35, t);
-    const roll = (Math.sin(time * 0.5) + 0.4 * Math.sin(time * 0.83 + 1)) * 0.007 * (0.15 + sailing);
-    const pitch = Math.sin(time * 0.37 + 2) * 0.0035 * sailing;
-    shipPos.set(SHIP.x + sailed, SEA_Y + Math.sin(time * 0.6) * (0.05 + 0.16 * sailing), SHIP.z - 26 * ss(7.05, 7.8, t));
+    const roll = (Math.sin(time * 0.5) + 0.4 * Math.sin(time * 0.83 + 1)) * 0.0035 * (0.1 + sailing);
+    const pitch = Math.sin(time * 0.37 + 2) * 0.002 * sailing;
+    shipPos.set(SHIP.x + sailed, SEA_Y + Math.sin(time * 0.6) * (0.02 + 0.08 * sailing), SHIP.z - 26 * ss(7.05, 7.8, t));
     ship.position.copy(shipPos);
     ship.rotation.set(roll, 0, pitch);
     ocean.uniforms.uTime.value = time;
@@ -471,7 +501,7 @@ export function createPort(M, { low }) {
     const lift = ss(6.34, 6.52, t);
     const across = ss(6.48, 6.74, t);
     const down = ss(6.72, 6.9, t);
-    const HIGH = 17.5;
+    const HIGH = 16.8;
     if (t > 6.3) {
       pose.pos.y = lerp(lerp(from.y, HIGH, lift), slot.y, down);
       pose.pos.z = lerp(from.z, slot.z, across);

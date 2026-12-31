@@ -59,8 +59,8 @@ export async function loadSet(manifest, name, onProgress = () => {}) {
   const set = manifest.sets[name];
   const total = set.clips.reduce((n, c) => n + c.bytes, 0);
   let got = 0;
-  const bytes = (n) => { got += n; onProgress(Math.max(0, Math.min(1, got / total))); };
   const out = new Array(set.clips.length);
+  const bytes = (n) => { got += n; onProgress(Math.max(0, Math.min(1, got / total)), (set.clips.find((_, i) => !out[i]) || set.clips[set.clips.length - 1]).id); };
   let next = 0;
   let missing = 0;
   const worker = async () => {
@@ -83,5 +83,31 @@ export async function loadSet(manifest, name, onProgress = () => {}) {
   await Promise.all([worker(), worker(), worker(), worker()]);
   if (missing > set.clips.length / 2) throw new Error('film not available');
   return { name, w: set.w, h: set.h, clips: out };
+}
+/**
+ * The full pictures, a whole stage at a time: the one on the screen, then what comes next. Stages far away wait until
+ * they come near, so nobody downloads what they never look at. The light copy stays on slow or metered connections.
+ *   where(): number of the stage on the screen.   onClip(id, frames): frames is null when a stage is let go of again
+ */
+export async function loadFull(manifest, name, { where, alive, onClip, ahead, keep }) {
+  const net = navigator.connection;
+  if (net && (net.saveData || /2g|3g/.test(net.effectiveType || '') || (net.downlink && net.downlink < 3))) return;
+  const list = manifest.sets[name].clips.filter((c) => c.full);
+  const have = new Set();
+  const failed = new Map();
+  while (alive()) {
+    const at = where();
+    const c = [at, ...Array.from({ length: ahead }, (_, k) => at + k + 1), at - 1].map((i) => list[i]).find((q) => q && !have.has(q) && (failed.get(q) || 0) < 2);
+    if (!c) { await wait(250); continue; }
+    try {
+      const all = await fetchBlob(`${base}${name}/${c.full.file}`, () => {}, { tries: 1 });
+      if (all.size !== c.full.bytes) throw new Error(`${c.id}: incomplete`);
+      if (!alive()) return;
+      let from = 0;
+      onClip(c.id, c.full.sizes.map((s) => all.slice(from, (from += s), 'image/webp')));
+      have.add(c);
+      for (const q of [...have]) if (Math.abs(list.indexOf(q) - where()) > keep) { have.delete(q); onClip(q.id, null); }
+    } catch { failed.set(c, (failed.get(c) || 0) + 1); await wait(1000); /* the film goes on with the light copy */ }
+  }
 }
 export const stillUrl = (name, id) => `${base}${name}/still-${id}.webp`;

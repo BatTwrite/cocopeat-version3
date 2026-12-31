@@ -30,6 +30,7 @@ async function loadImage(src) {
     }
   }
 }
+const APERTURE = 0.011; // metres at 4 m: only the press and packing shots use it
 const pause = () => new Promise((ok) => setTimeout(ok, 0)); // lets the page draw the loader
 
 /* Phones draw straight to the screen, so tone mapping and the grade of post.js happen in every material */
@@ -116,7 +117,14 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
   sun.shadow.normalBias = 0.03;
   sun.shadow.radius = TUNE.light.shadowSoftness;
   const rim = new THREE.DirectionalLight();
-  scene.add(camera, hemi, sun, sun.target, rim, rim.target);
+  // The sky as a light with shadows: another point of it for each picture of an exposure, so corners and undersides go dark
+  const dome = new THREE.DirectionalLight();
+  for (const [l, size] of [[dome, 2048], [rim, 2048]]) {
+    l.castShadow = true;
+    l.shadow.mapSize.setScalar(size);
+    l.shadow.bias = -0.0005;
+  }
+  scene.add(camera, hemi, sun, sun.target, rim, rim.target, dome, dome.target);
 
   // Gradient sky dome
   const skyU = { uH: { value: new THREE.Color() }, uZ: { value: new THREE.Color() }, uT: { value: 0 }, uSunD: { value: L.glowD }, uGlow: { value: new THREE.Color() }, uCl: { value: 0 }, uCloud: { value: L.cloudC } };
@@ -132,8 +140,11 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){ vec3 d=normalize(vP); float k=smoothstep(0.,.36,d.y); vec3 c=mix(uH,uZ,k);
         if(uCl>0. && d.y>.01){ // thin broken cloud, fading into the haze at the horizon
-          vec2 q=d.xz/(d.y+.12)*1.4+uT*.004; float v=n(q)*.5+n(q*2.1+3.)*.27+n(q*4.3)*.15+n(q*9.1)*.08;
-          float m=smoothstep(.46,.78,v)*smoothstep(.02,.22,d.y)*uCl; c=mix(c,uCloud*1.16,m*.75); }
+          vec2 q=d.xz/(d.y+.16)*1.1+uT*.003; q+=vec2(n(q*1.7),n(q*1.7+9.))*.55;
+          float v=0.,a=.5; vec2 p=q; for(int i=0;i<7;i++){ v+=n(p)*a; p=mat2(.8,.6,-.6,.8)*p*2.07+3.1; a*=.52; }
+          float w=0.; a=.5; p=q+normalize(uSunD.xz+.001)*.14; for(int i=0;i<4;i++){ w+=n(p)*a; p=mat2(.8,.6,-.6,.8)*p*2.07+3.1; a*=.52; }
+          float m=smoothstep(.5,.8,v)*smoothstep(.02,.2,d.y)*uCl; float lit=clamp(.82+(v-w)*2.2,.55,1.15);
+          c=mix(c,uCloud*lit*1.15,m*.85); }
         float sd=max(dot(d,uSunD),0.); c+=uGlow*(smoothstep(.99985,.99993,sd)*7. + pow(sd,2600.)*.8 + pow(sd,60.)*.4 + exp(-max(d.y,0.)*9.)*(.06+.3*pow(sd,2.))); // sun, its halo, and a warm band low in the sky
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
@@ -247,6 +258,42 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
   const cA = new THREE.Color();
   const axX = new THREE.Vector3();
   const axY = new THREE.Vector3();
+  const jd = new THREE.Vector3();
+  const lensX = new THREE.Vector3();
+  const lensY = new THREE.Vector3();
+  const lensZ = new THREE.Vector3();
+  let sub = null; // the point on the pixel, the lens, the sun and the sky that this picture of the exposure stands for
+  /**
+   * The shadow box has one size per shot and moves in whole texels of the shadow map, measured along the map's
+   * own axes, so shadow edges stand still while the camera moves.
+   */
+  function shine(light, d, p) {
+    const cam = light.shadow.camera;
+    const map = light.shadow.mapSize.x;
+    if (cam.right !== p.sh) {
+      cam.left = cam.bottom = -p.sh;
+      cam.right = cam.top = p.sh;
+      cam.near = 1;
+      cam.far = 420;
+      cam.updateProjectionMatrix();
+      light.shadow.normalBias = 0.012 + 0.9 * ((p.sh * 2) / map); // about a texel
+    }
+    const texel = (p.sh * 2) / map;
+    axX.set(0, 1, 0).cross(d).normalize();
+    axY.crossVectors(d, axX);
+    const sx = Math.round(p.look.dot(axX) / texel) * texel;
+    const sy = Math.round(p.look.dot(axY) / texel) * texel;
+    const sz = Math.round(p.look.dot(d));
+    light.target.position.set(0, 0, 0).addScaledVector(axX, sx).addScaledVector(axY, sy).addScaledVector(d, sz);
+    light.position.copy(light.target.position).addScaledVector(d, 200);
+  }
+  /** A direction near d, for a light that is `size` wide. */
+  function near(d, size, x, y) {
+    axX.set(0, 1, 0).cross(d).normalize();
+    axY.crossVectors(d, axX);
+    const r = Math.sqrt(x) * size;
+    return jd.copy(d).addScaledVector(axX, Math.cos(y * 6.2832) * r).addScaledVector(axY, Math.sin(y * 6.2832) * r).normalize();
+  }
   let rise = 0; // portrait: how far the picture moves up, clear of the card
   let focusNow = 5;
   let focusShot = -1;
@@ -260,7 +307,19 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
     camera.lookAt(p.look);
     // Slide the picture sideways (wide) or up (portrait) so the card never hides the subject
     const x = portrait ? 0 : -p.s * W * 0.225;
-    if (lens.fov !== p.fov || lens.near !== p.near || lens.x !== x || lens.y !== rise) {
+    if (sub) {
+      camera.fov = p.fov;
+      camera.near = p.near;
+      const r = Math.sqrt(sub[2]) * APERTURE * p.a * (p.fd / 4);
+      const lx = Math.cos(sub[3] * 6.2832) * r;
+      const ly = Math.sin(sub[3] * 6.2832) * r;
+      const k = H / (2 * Math.tan((p.fov * Math.PI) / 360)) / p.fd;
+      camera.updateMatrixWorld();
+      camera.matrixWorld.extractBasis(lensX, lensY, lensZ);
+      camera.position.addScaledVector(lensX, lx).addScaledVector(lensY, ly);
+      camera.setViewOffset(W, H, x + sub[0] - 0.5 - lx * k, rise + sub[1] - 0.5 + ly * k, W, H);
+      lens.fov = 0;
+    } else if (lens.fov !== p.fov || lens.near !== p.near || lens.x !== x || lens.y !== rise) {
       lens.fov = camera.fov = p.fov;
       lens.near = camera.near = p.near;
       lens.x = x;
@@ -272,27 +331,13 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
     scene.fog.density = port.ocean.uniforms.uDensity.value = p.d;
     sky.position.copy(p.pos);
 
-    // The shadow box has one size per shot and moves in whole texels of the shadow map, measured
-    // along the map's own axes, so shadow edges stand still while the camera moves
-    const cam = sun.shadow.camera;
-    if (cam.right !== p.sh) {
-      cam.left = cam.bottom = -p.sh;
-      cam.right = cam.top = p.sh;
-      cam.near = 1;
-      cam.far = 420;
-      cam.updateProjectionMatrix();
-      sun.shadow.normalBias = 0.012 + 0.9 * ((p.sh * 2) / sun.shadow.mapSize.x); // about a texel
-    }
-    const texel = (p.sh * 2) / sun.shadow.mapSize.x;
-    axX.set(0, 1, 0).cross(L.sunD).normalize();
-    axY.crossVectors(L.sunD, axX);
-    const sx = Math.round(p.look.dot(axX) / texel) * texel;
-    const sy = Math.round(p.look.dot(axY) / texel) * texel;
-    const sz = Math.round(p.look.dot(L.sunD));
-    sun.target.position.set(0, 0, 0).addScaledVector(axX, sx).addScaledVector(axY, sy).addScaledVector(L.sunD, sz);
-    sun.position.copy(sun.target.position).addScaledVector(L.sunD, 200);
-    rim.target.position.copy(p.look);
-    rim.position.copy(p.look).addScaledVector(L.rimD, 100);
+    const s = sub || [0.5, 0.5, 0, 0, 0, 0, 0.7, 0.2];
+    const inside = n < 3;
+    shine(sun, near(L.sunD, inside ? 0.12 : 0.014, s[4], s[5]), p); // indoors light comes through wide panes
+    shine(rim, near(L.rimD, 0.12, s[5], s[4]), p);
+    const up = 0.14 + 0.86 * s[6]; // every part of the sky counts the same
+    const flat = Math.sqrt(1 - up * up);
+    shine(dome, jd.set(Math.cos(s[7] * 6.2832) * flat, up, Math.sin(s[7] * 6.2832) * flat), p);
   }
 
   function update(t, time) {
@@ -327,7 +372,9 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
     cA.copy(L.h);
     hemi.color.copy(L.fillS);
     hemi.groundColor.copy(L.fillG);
-    hemi.intensity = L.fillK;
+    hemi.intensity = L.fillK * 0.3; // light thrown back by the ground
+    dome.color.copy(L.fillS);
+    dome.intensity = L.domeK;
     sun.color.copy(L.sunC);
     sun.intensity = L.sunK;
     rim.color.copy(L.rimC);
@@ -431,11 +478,31 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
     job.useAO = level < 2;
     job.useBlur = false; // frames may be looked at standing still
     job.useBloom = bloom && level < 3;
-    if (phone) draw();
+    if (sub) post.expose(scene, camera, job, sub.i === 0, sub.n);
+    else if (phone) draw();
     else post.render(scene, camera, subject, job);
     globalThis.shownScene = scene;
     count.calls = renderer.info.render.calls;
     count.tris = renderer.info.render.triangles;
+  }
+  /**
+   * One finished frame, offline: the average of n pictures spread over the time the shutter is open, each with its
+   * own point on the pixel, the lens, the sun and the sky. That is where the soft shadows, the occlusion, the clean
+   * edges, the depth of field and the motion blur come from. Every frame uses the same points, so nothing boils.
+   *   at(u) -> [film time, clock]
+   */
+  function expose(at, u, open, n) {
+    for (let i = 0; i < n; i++) {
+      const pair = (m) => { const q = (i * m + 3) % n; return [(q + 0.5) / n, (q * 0.6180339887 + 0.21) % 1]; };
+      sub = [...pair(5), ...pair(7), ...pair(11), ...pair(13)];
+      sub.i = i;
+      sub.n = n;
+      const [t, time] = at(clamp01(u + ((i + 0.5) / n - 0.5) * open));
+      update(t, time);
+      picture(0);
+    }
+    sub = null;
+    post.develop();
   }
   function govern(dt) {
     if (due) return;
@@ -643,5 +710,5 @@ export async function createWorld(canvas, { logoUrl, onQuality, progress, alive,
     renderer.dispose();
   }
 
-  return { update, render, resize, dispose, finish, renderer, scene, stats: () => ({ tier: plan.tier, start: plan.start, phone, maxDpr, compiled, programs: renderer.info.programs.length, textures: renderer.info.memory.textures, dpr, level, ...count, set: now.a, next: now.mix ? now.b : null, dof: job.dof, bloom: job.useBloom, fov: camera.fov, focus: job.focus, on: pieces.filter((p) => p.visible).map((p) => p.name) }), camera, truckOut: () => !vehicle.children.some((c) => c.visible) };
+  return { expose, update, render, resize, dispose, finish, renderer, scene, stats: () => ({ tier: plan.tier, start: plan.start, phone, maxDpr, compiled, programs: renderer.info.programs.length, textures: renderer.info.memory.textures, dpr, level, ...count, set: now.a, next: now.mix ? now.b : null, dof: job.dof, bloom: job.useBloom, fov: camera.fov, focus: job.focus, on: pieces.filter((p) => p.visible).map((p) => p.name) }), camera, truckOut: () => !vehicle.children.some((c) => c.visible) };
 }

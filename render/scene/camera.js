@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { clamp01, lerp } from './utils.js';
+import { clamp01 } from './utils.js';
+import { CRANE_X } from './logistics.js';
 
 /*
  * Camera script. One shot per stage and one move per shot; stages 1 and 2 share a shot because
@@ -22,10 +23,11 @@ const same = (key, t, more) => ({ ...key, t, ...more });
 const pour = { t: 0.3, at: [-2.15, 3.15, 0], from: [2.6, -0.55, 7.6], s: 1, d: 0.006 };
 const press = { t: 1.74, at: [4.2, 1.4, 0], from: [1.35, 0.45, 3.7], s: -1, d: 0.006, fp: [4.2, 1.35, 0.35], a: 1 };
 const pack = { t: 2.46, at: [11.75, 1.2, 0], from: [0.9, 0.85, -3.7], s: 1, d: 0.006, fp: [12, 1.2, -0.35], a: 0.7 };
-const load = { t: 3.44, at: [18.4, 1.75, 0], from: [-14, 0.25, 12.4], s: -1, d: 0.004 };
+const load = { t: 3.44, at: [20.2, 1.9, 0], from: [-14.6, 0.5, 14.6], s: -1, d: 0.004, p: { at: [19.6, 1.75, 0], from: [-13.4, 0.4, 13.4] } };
 const lift = { t: 4.74, at: [24.3, 2.3, -4], from: [-10, 10, 22], s: 1, d: 0.0032 };
 const road = { at: [2.3, 2.1, 0], from: [13.5, 0.7, 20.5], s: -1, d: 0.0045 };
-const port = { t: 6.56, at: [276.4, 10, -8], from: [-33, 9, 51], s: 1, d: 0.002 };
+// Straight through the legs of the crane: the container hangs between them, the ship's name is readable below it
+const port = { t: 6.56, at: [CRANE_X - 0.6, 11.2, -4], from: [-10.5, 1.8, 52], s: 1, d: 0.002, p: { at: [CRANE_X - 0.6, 9.7, -4], from: [-9.6, 1.7, 49] } };
 const sea = { t: 7.5, at: [-5, 9, 0], from: [-114, 29, 147], s: -1, d: 0.0013 };
 
 export const SHOTS = [
@@ -54,7 +56,7 @@ export const SHOTS = [
     { t: 2.96, at: [14.6, 1.3, 0], from: [-4.6, 0.5, 5.2], s: -1, d: 0.005 },
     load,
     same(load, 3.52),
-    same(load, 4.1, { from: [-16, 0.25, 14.2] }),
+    same(load, 4.1, { from: [-16.4, 0.5, 16.2], p: { at: [19.6, 1.75, 0], from: [-15, 0.4, 15] } }),
   ] },
   { on: 'world', near: 0.3, sh: 20, keys: [
     // 5 Lift: CRANE UP from the trailer wheels to a view over the yard
@@ -76,7 +78,7 @@ export const SHOTS = [
   ] },
   { on: 'ship', near: 1, sh: 90, keys: [
     // 8 Sea: CRANE UP + PULL OUT from the containers to the air, then still for the quote form
-    { t: 6.98, at: [28, 9, 0], from: [-26, 3, 36], s: -1, d: 0.0013 },
+    { t: 6.98, at: [16, 8, 0], from: [-20, 3, 40], s: -1, d: 0.0013, p: { at: [9, 8, 0] } },
     sea,
     same(sea, 7.6),
     same(sea, 8.5, { from: [-122, 37, 157], s: -0.4 }),
@@ -95,6 +97,23 @@ export const createPose = () => ({ pos: new THREE.Vector3(), look: new THREE.Vec
 export function createCamera() {
   let fov = 35;
   let table = [];
+  let slopes = [];
+  /**
+   * Speed at every key, so that the camera glides through a key instead of braking to a stop at each one.
+   * Monotone cubic: it never overshoots, and two equal keys (the reading pause) still stand dead still.
+   */
+  function tangents(T) {
+    const n = T.length / N;
+    const m = new Float32Array(T.length);
+    for (let i = 1; i < n - 1; i++) for (let c = 1; c < N; c++) {
+      const h0 = T[i * N] - T[(i - 1) * N];
+      const h1 = T[(i + 1) * N] - T[i * N];
+      const d0 = (T[i * N + c] - T[(i - 1) * N + c]) / h0;
+      const d1 = (T[(i + 1) * N + c] - T[i * N + c]) / h1;
+      if (d0 * d1 > 0) m[i * N + c] = (3 * (h0 + h1)) / ((2 * h1 + h0) / d0 + (h1 + 2 * h0) / d1);
+    }
+    return m;
+  }
 
   /** Works the keys out for a screen size. Nothing is calculated from the script while playing. */
   function fit(aspect) {
@@ -104,6 +123,7 @@ export function createCamera() {
     // Elsewhere, stand back until the part left free by the card shows as much
     const tan = Math.tan((fov / 2) * rad);
     const back = Math.max(1, 0.28 / (tan * aspect * (portrait ? 1 : 0.5)), portrait ? 0.29 / (tan * 0.5) : 0);
+    slopes = [];
     table = SHOTS.map(({ keys }) => {
       const out = new Float32Array(keys.length * N);
       keys.forEach((key, i) => {
@@ -116,6 +136,7 @@ export function createCamera() {
         }
         out.set([q.t, ...q.at, v.x, v.y, v.z, portrait ? 0 : q.s, q.z ?? 0, q.d / (portrait ? 1.2 : 1), fd, q.a ?? 0], i * N);
       });
+      slopes.push(tangents(out));
       return out;
     });
   }
@@ -129,20 +150,23 @@ export function createCamera() {
     const a = i * N;
     const b = a + N;
     const k = clamp01((t - T[a]) / (T[b] - T[a]));
-    const e = k * k * (3 - 2 * k);
-    const zoom = lerp(T[a + 8], T[b + 8], e);
+    const D = slopes[shot];
+    const h = T[b] - T[a];
+    const q = 1 - k;
+    const on = (c) => (1 + 2 * k) * q * q * T[a + c] + k * q * q * h * D[a + c] + k * k * (3 - 2 * k) * T[b + c] - k * k * q * h * D[b + c];
+    const zoom = on(8);
     // Dolly zoom: the picture is as wide at the subject whatever the lens
     const far = zoom ? Math.tan((fov / 2) * rad) / Math.tan(((fov + zoom) / 2) * rad) : 1;
-    out.look.set(lerp(T[a + 1], T[b + 1], e), lerp(T[a + 2], T[b + 2], e), lerp(T[a + 3], T[b + 3], e)).add(base);
-    out.pos.set(lerp(T[a + 4], T[b + 4], e), lerp(T[a + 5], T[b + 5], e), lerp(T[a + 6], T[b + 6], e)).multiplyScalar(far).add(out.look);
+    out.look.set(on(1), on(2), on(3)).add(base);
+    out.pos.set(on(4), on(5), on(6)).multiplyScalar(far).add(out.look);
     out.pos.y = Math.max(out.pos.y, 0.45);
     out.fov = fov + zoom;
     out.near = SHOTS[shot].near;
-    out.s = lerp(T[a + 7], T[b + 7], e);
+    out.s = on(7);
     out.sh = SHOTS[shot].sh;
-    out.d = lerp(T[a + 9], T[b + 9], e);
-    out.fd = lerp(T[a + 10], T[b + 10], e);
-    out.a = lerp(T[a + 11], T[b + 11], e);
+    out.d = on(9);
+    out.fd = on(10);
+    out.a = on(11);
     out.shot = shot;
     return out;
   }

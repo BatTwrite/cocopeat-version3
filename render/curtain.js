@@ -1,18 +1,19 @@
 /*
  * What covers the picture between two scenes, drawn over finished frames so both sides share it:
  * 'pith'  crumbs of cocopeat pour down until nothing else is visible, then run off the bottom
- * 'cocoa' the flat cocoa colour that ends the intro (the page takes over from exactly this colour)
- * 'cream' a cream wave, from the sea to the studio
- * k: 0 nothing .. 1 covered .. 2 gone again. Below: clip -> (progress) => [kind, k]
+ * 'iris'  a round opening through which the first picture of the next clip appears: intro -> hero
+ * 'wave'  a wave behind which the clip itself comes up over the last picture of the clip before: sea -> product
+ * k: 0 nothing .. 1 covered .. 2 gone again. Below: clip -> (progress) => [kind, k, picture on the other side]
+ * No picture is ever one flat colour: what a curtain uncovers is always a scene
  */
 import { ss } from './scene/utils.js';
 export const CURTAIN = {
-  intro: (u) => ['cocoa', ss(0.84, 0.955, u)],
-  origin: (u) => ['pith', ss(0.86, 0.985, u)],
-  pour: (u) => ['pith', u < 0.24 ? 1 + 0.25 * u / 0.24 + 0.75 * Math.pow(u / 0.24, 1.5) : 0],
-  sea: (u) => ['cream', ss(0.84, 0.985, u)],
+  intro: (u) => ['iris', ss(0.76, 0.97, u), 'hero/first'],
+  origin: (u) => ['pith', 0.88 * ss(0.87, 1, u)],
+  pour: (u) => ['pith', u < 0.17 ? 1.2 + 0.8 * Math.pow(u / 0.17, 1.2) : 0],
+  product: (u) => ['wave', ss(-0.02, 0.17, u), 'sea/last'],
 };
-const KIND = { pith: 0, cocoa: 1, cream: 2 };
+const KIND = { pith: 0, iris: 1, wave: 2 };
 export function createCurtain(w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;

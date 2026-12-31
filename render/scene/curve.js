@@ -1,8 +1,8 @@
-/** Smooth path through [x, y] points that never overshoots (monotone cubic). */
-export function track(pts) {
+/** Smooth path through [x, y] points that never overshoots (monotone cubic). ends: speed at the first and the last point. */
+export function track(pts, ends = [0, 0]) {
   const n = pts.length;
   const d = pts.slice(1).map((p, i) => (p[1] - pts[i][1]) / (p[0] - pts[i][0]));
-  const m = pts.map((_, i) => (i === 0 || i === n - 1 ? 0 : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+  const m = pts.map((_, i) => (i === 0 ? ends[0] : i === n - 1 ? ends[1] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
   return (x) => {
     if (x <= pts[0][0]) return pts[0][1];
     if (x >= pts[n - 1][0]) return pts[n - 1][1];

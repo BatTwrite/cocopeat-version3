@@ -1,9 +1,12 @@
 /*
- * Compresses render/out/<set>/<clip>/*.webp and packs them for the site:
- *   public/film/<set>/<clip>.<hash>.bin   all frames of a clip, one after the other
- *   public/film/<set>/still-<clip>.webp   its most telling frame: poster, fallback, reduced quality
- *   public/film/manifest.json             where each frame starts
- * The quality is the highest one with which the set stays inside its budget; soften.js shifts it a little per clip.
+ * Compresses render/out/<set>/<clip>/*.webp and packs them for the site. Two versions of every frame:
+ *   public/film/<set>/<clip>.<hash>.bin        light copy of the whole film, loaded before it starts
+ *   public/film/<set>/<clip>.full.<hash>.bin   the full pictures, streamed stage by stage while it runs
+ *   public/film/<set>/still-<clip>.webp        its most telling frame: poster, fallback, reduced quality
+ *   public/film/manifest.json                  where each frame starts
+ * Inside a clip every frame has the same quality and the same distance to the next one. Changing either from frame to
+ * frame is what made the picture shimmer and stutter before.
+ *   node render/pack.mjs [wide|tall]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,84 +16,101 @@ import { soften, BIAS } from './soften.js';
 import { CLIPS, SETS, count } from './shots.js';
 const STILL = { intro: 0.5, hero: 0, origin: 0.66, pour: 0.5, press: 0.66, pack: 0.55, load: 0.5, lift: 0.4, road: 0.5, port: 0.55, sea: 0.5, product: 0.8 };
 const out = 'public/film';
+const only = process.argv[2]; // packs one set and leaves the other as it is
 sharp.concurrency(1);
 /** Runs fn over the list, a few at a time. */
 async function each(list, fn) {
   const res = new Array(list.length);
   let i = 0;
-  await Promise.all(Array.from({ length: 8 }, async () => { while (i < list.length) { const k = i++; res[k] = await fn(list[k]); } }));
+  await Promise.all(Array.from({ length: only ? 5 : 8 }, async () => { while (i < list.length) { const k = i++; res[k] = await fn(list[k]); } }));
   return res;
 }
-const squeeze = (img, q, clip, effort = 6) => img.webp({ quality: Math.max(1, Math.min(90, q + (BIAS[clip] || 0))), effort }).toBuffer();
 const sum = (a) => a.reduce((n, x) => n + x, 0);
 
-/** How much the busiest spot of the picture changes from one frame to the next, 0..255. */
-async function steps(files) {
-  const W = 48, H = 48;
-  const px = await each(files, (f) => sharp(f).greyscale().resize(W * 2, H * 2, { fit: 'fill' }).blur(1).raw().toBuffer());
-  return px.slice(1).map((b, i) => {
-    const a = px[i];
-    const cells = [];
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      let n = 0;
-      for (let v = 0; v < 12; v++) for (let u = 0; u < 12; u++) { const k = (y * 12 + v) * W * 2 + x * 12 + u; n += Math.abs(a[k] - b[k]); }
-      cells.push(n / 144);
-    }
-    return Math.max(...cells);
-  });
+/** How much the busiest spot of the picture changes from one frame to another, 0..255. */
+const W = 96;
+const tiny = (f) => sharp(f).greyscale().resize(W, W, { fit: 'fill' }).blur(1).raw().toBuffer();
+function change(a, b) {
+  let most = 0;
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    let n = 0;
+    for (let v = 0; v < 12; v++) for (let u = 0; u < 12; u++) { const k = (y * 12 + v) * W + x * 12 + u; n += Math.abs(a[k] - b[k]); }
+    most = Math.max(most, n / 144);
+  }
+  return most;
 }
-const SOFT = 9; // up to here two neighbouring frames can be blended without a double picture
+const SOFT = 10; // up to here two neighbouring frames can be blended without a double picture
+/** Which pairs of neighbours are blended: in long runs, so that blending does not go on and off all the time. */
+function blended(px) {
+  const d = px.slice(1).map((p, i) => change(px[i], p));
+  return d.map((_, i) => { const near = d.slice(Math.max(0, i - 4), i + 5).sort((a, b) => a - b); return near[near.length >> 1] < SOFT ? 1 : 0; }).join('');
+}
+
+/** Light copy: smaller pictures in better quality look calmer than big ones full of compression marks. */
+const LIGHT = { wide: { w: 1120, h: 630 }, tall: { w: 480, h: 907 } };
+const lightQ = (q, clip) => Math.round(Math.max(1, Math.min(84, q + (BIAS[clip] || 0))));
+const light = async (f, name, set, q) => {
+  const size = f.clip === 'intro' ? set : LIGHT[name];
+  return (await soften(f.file, set, f.clip, f.u)).resize(size.w, size.h, { fit: 'fill' }).webp({ quality: lightQ(q, f.clip), effort: 5, smartSubsample: true }).toBuffer();
+};
 
 const made = {};
-for (const [name, set] of Object.entries(SETS)) {
+for (const [name, set] of Object.entries(SETS).filter(([n]) => !only || n === only)) {
   const files = CLIPS.map((c) => Array.from({ length: count(c, set) }, (_, i) => path.join('render/out', name, c.id, `${String(i).padStart(4, '0')}.webp`)));
+  const lost = files.flat().filter((f) => !fs.existsSync(f));
+  if (lost.length) throw new Error(`${lost.length} frames are missing, first ${lost[0]}`);
   const all = files.flatMap((l, i) => l.map((file, k) => ({ file, clip: CLIPS[i].id, u: k / (l.length - 1) })));
-  const lost = all.filter((f) => !fs.existsSync(f.file));
-  if (lost.length) throw new Error(`${lost.length} frames are missing, first ${lost[0].file}`);
-  const raw = { raw: { width: set.w, height: set.h, channels: 3 } };
-  const open = (f) => soften(f.file, set, f.clip, f.u);
-  const some = await each(all.filter((_, i) => i % 6 === 3), async (f) => ({ clip: f.clip, data: await (await open(f)).raw().toBuffer() }));
+  const softs = [];
+  for (const l of files) softs.push(blended(await each(l, tiny)));
+  const some = all.filter((_, i) => i % 12 === 5);
   let lo = 2;
   let hi = 80;
-  while (hi - lo > 1) { // finds the quality on every sixth frame ...
+  while (hi - lo > 1) { // the highest quality with which the light copy stays inside its budget
     const q = (lo + hi) >> 1;
-    if (sum((await each(some, (f) => squeeze(sharp(f.data, raw), q, f.clip))).map((b) => b.length)) * (all.length / some.length) < set.budget) lo = q; else hi = q;
+    if (sum((await each(some, (f) => light(f, name, set, q))).map((b) => b.length)) * (all.length / some.length) < set.budget * 0.96) lo = q; else hi = q;
   }
-  let q = lo + 1;
+  let q = lo;
   let bufs;
-  do { // ... and makes sure on all
+  for (;;) {
+    bufs = await each(all, (f) => light(f, name, set, q));
+    if (sum(bufs.map((b) => b.length)) < set.budget) break;
     if (--q < 2) throw new Error(`${name}: does not fit into ${set.budget / 1e6} MB`);
-    bufs = await each(all, async (f) => squeeze(await open(f), q, f.clip));
-  } while (sum(bufs.map((b) => b.length)) >= set.budget);
-  made[name] = { q, files, bufs };
+  }
+  // The intro is over before a better version could arrive, so it has none
+  const full = await each(all, (f) => (f.clip === 'intro' ? null : sharp(f.file).webp({ quality: set.quality, effort: 5, smartSubsample: true }).toBuffer()));
+  made[name] = { q, files, bufs, full, softs };
 }
 
-fs.rmSync(out, { recursive: true, force: true }); // generated by this script only
-const manifest = { sets: {} };
-for (const [name, set] of Object.entries(SETS)) {
+for (const name of Object.keys(made)) fs.rmSync(`${out}/${name}`, { recursive: true, force: true }); // generated by this script only
+const sets = {};
+for (const [name, set] of Object.entries(SETS).filter(([n]) => made[n])) {
   fs.mkdirSync(`${out}/${name}`, { recursive: true });
-  const { q, files, bufs } = made[name];
+  const { q, files, bufs, full, softs } = made[name];
+  const write = (id, list) => {
+    const bin = Buffer.concat(list);
+    const file = `${id}.${crypto.createHash('sha1').update(bin).digest('hex').slice(0, 8)}.bin`;
+    fs.writeFileSync(`${out}/${name}/${file}`, bin);
+    return { file, bytes: bin.length, sizes: list.map((b) => b.length) };
+  };
   let at = 0;
   const clips = [];
+  const mb = (b) => (b / 1e6).toFixed(2).padStart(8);
+  console.log(`\n${name}: full pictures ${set.w}x${set.h} quality ${set.quality}, light copy ${LIGHT[name].w}x${LIGHT[name].h} quality ${q}\nstage     frames  full MB  KB/frame  light MB  blended  triangles in the 3D scene (offline only)`);
   for (const [i, c] of CLIPS.entries()) {
     const n = files[i].length;
-    const part = bufs.slice(at, (at += n));
-    const bin = Buffer.concat(part);
-    const file = `${c.id}.${crypto.createHash('sha1').update(bin).digest('hex').slice(0, 8)}.bin`;
-    fs.writeFileSync(`${out}/${name}/${file}`, bin);
-    await sharp(files[i][Math.round((n - 1) * STILL[c.id])]).webp({ quality: 76, effort: 6 }).toFile(`${out}/${name}/still-${c.id}.webp`);
-    clips.push({ id: c.id, file, bytes: bin.length, sizes: part.map((b) => b.length), soft: (await steps(files[i])).map((d) => (d < SOFT ? 1 : 0)).join('') });
+    const clip = { id: c.id, ...write(c.id, bufs.slice(at, at + n)), soft: softs[i] };
+    if (full[at]) clip.full = write(`${c.id}.full`, full.slice(at, at + n));
+    at += n;
+    await sharp(files[i][Math.round((n - 1) * STILL[c.id])]).webp({ quality: 82, effort: 6 }).toFile(`${out}/${name}/still-${c.id}.webp`);
+    clips.push(clip);
+    let tri = 0;
+    try { tri = +fs.readFileSync(`render/out/tris/${name}-${c.id}.txt`, 'utf8'); } catch { /* not counted */ }
+    const b = clip.full?.bytes || 0;
+    console.log(`${c.id.padEnd(9)} ${String(n).padStart(6)} ${mb(b)} ${(b / n / 1000).toFixed(0).padStart(9)} ${mb(clip.bytes)}  ${`${softs[i].split('1').length - 1}/${n - 1}`.padStart(7)}  ${tri.toLocaleString('en')}`);
   }
-  manifest.sets[name] = { w: set.w, h: set.h, clips };
-  console.log(`\n${name} ${set.w}×${set.h}, WebP quality ${q}`);
-  console.log('stage            frames      MB   KB/frame   triangles in the 3D scene (offline only)');
-  for (const [i, ids] of CLIPS.map((c) => [c.id]).entries()) {
-    const cs = clips.filter((c) => ids.includes(c.id));
-    const n = sum(cs.map((c) => c.sizes.length));
-    const b = sum(cs.map((c) => c.bytes));
-    const tri = Math.max(...ids.map((id) => { try { return +fs.readFileSync(`render/out/tris/${name}-${id}.txt`, 'utf8'); } catch { return 0; } }));
-    console.log(`${`${i} ${ids.join(' + ')}`.padEnd(16)} ${String(n).padStart(6)} ${(b / 1e6).toFixed(2).padStart(7)} ${(b / n / 1000).toFixed(1).padStart(10)}   ${tri.toLocaleString('en').padEnd(11)} blended ${cs[0].soft.split('1').length - 1} of ${n - 1}`);
-  }
-  console.log(`${'total'.padEnd(16)} ${String(bufs.length).padStart(6)} ${(sum(clips.map((c) => c.bytes)) / 1e6).toFixed(2).padStart(7)}`);
+  console.log(`${'total'.padEnd(9)} ${String(bufs.length).padStart(6)} ${mb(sum(clips.map((c) => c.full?.bytes || 0)))} ${''.padStart(9)} ${mb(sum(clips.map((c) => c.bytes)))}`);
+  sets[name] = { w: set.w, h: set.h, clips };
 }
-fs.writeFileSync(`${out}/manifest.json`, JSON.stringify(manifest));
+// Read again only now, so that both sets can be packed at the same time
+const old = only && fs.existsSync(`${out}/manifest.json`) ? JSON.parse(fs.readFileSync(`${out}/manifest.json`, 'utf8')).sets : {};
+fs.writeFileSync(`${out}/manifest.json`, JSON.stringify({ sets: { ...old, ...sets } }));

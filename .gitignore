@@ -1,4 +1,21 @@
+# Installed packages and the built site: made again by npm install and npm run build
 node_modules
 dist
+
+# Big working files that the site does not need
 render/out
 shots
+*.log
+
+# Vercel's local settings, and secret keys
+.vercel
+.env
+.env.*
+!.env.example
+
+# Private notes: never upload
+*PRIVATE*
+
+# System files
+.DS_Store
+Thumbs.db

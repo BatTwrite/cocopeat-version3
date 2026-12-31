@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { BRAND, enquiry } from '../data/content.js';
+import { CONTACT_EMAIL, PRIVACY, SOON, WHATSAPP_NUMBER } from '../config.js';
 import Passport from './Passport.jsx';
 
 const FIELDS = [
@@ -14,8 +15,8 @@ const check = (v) => ({
 });
 
 /*
- * There is no backend: the form checks the entries and turns them into text the visitor can copy.
- * To send enquiries somewhere, do it in `prepare` once an address or service has been chosen.
+ * There is no backend: the form checks the entries and turns them into text. The visitor sends it by email or
+ * WhatsApp, prefilled, to the contacts in src/config.js, or copies it.
  */
 export default function Enquiry() {
   const form = useRef(null);
@@ -24,12 +25,15 @@ export default function Enquiry() {
   const [copied, setCopied] = useState('');
   const [notes, setNotes] = useState('');
 
-  const ask = (q) => {
+  const [step, setStep] = useState(enquiry.steps[0]);
+  const picked = enquiry.asks.filter(({ q }) => notes.split('\n').includes(q));
+
+  const ask = ({ q, step: to }) => {
     // Each question goes on a line of its own; a second click takes it out again
-    setNotes((n) => {
-      const lines = n.split('\n').filter((l) => l.trim());
-      return (lines.includes(q) ? lines.filter((l) => l !== q) : [...lines, q]).join('\n');
-    });
+    const lines = notes.split('\n').filter((l) => l.trim());
+    const on = !lines.includes(q);
+    setNotes((on ? [...lines, q] : lines.filter((l) => l !== q)).join('\n'));
+    if (on) setStep(to);
   };
   const prepare = (e) => {
     e.preventDefault();
@@ -39,7 +43,9 @@ export default function Enquiry() {
     const first = Object.keys(bad)[0];
     if (first) {
       setSummary(null);
-      form.current.elements[first].focus();
+      const el = form.current.elements[first];
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
     setCopied('');
@@ -50,7 +56,7 @@ export default function Enquiry() {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied('Copied. Paste it into your message to us.');
+      setCopied('Copied.');
     } catch {
       const r = document.createRange();
       r.selectNodeContents(document.getElementById('summary-text'));
@@ -64,7 +70,7 @@ export default function Enquiry() {
       <label htmlFor={`f-${name}`}>{label}{need && <span aria-hidden="true">*</span>}</label>
       <input id={`f-${name}`} name={name} aria-required={need || undefined} aria-invalid={errors[name] ? true : undefined} aria-describedby={errors[name] ? `e-${name}` : undefined}
         onInput={() => errors[name] && setErrors({ ...errors, [name]: '' })} {...props} />
-      {errors[name] && <p id={`e-${name}`} className="field__error">{errors[name]}</p>}
+      {errors[name] && <p id={`e-${name}`} className="field__error"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" /><path d="M10 5.2v6M10 14.3v.1" /></svg>{errors[name]}</p>}
     </div>
   );
 
@@ -79,10 +85,14 @@ export default function Enquiry() {
           <Passport id="pass-full" />
           <fieldset className="asks">
             <legend>Ask us</legend>
-            {enquiry.asks.map((q) => (
-              <button type="button" key={q} aria-pressed={notes.split('\n').includes(q)} onClick={() => ask(q)}>{q}</button>
+            {enquiry.asks.map((a) => (
+              <button type="button" key={a.q} aria-pressed={picked.includes(a)} onClick={() => ask(a)}>{a.q}</button>
             ))}
           </fieldset>
+          <div className="answers" aria-live="polite">
+            {picked.length > 0 && <dl>{picked.map(({ q, a }) => <div key={q}><dt>{q}</dt><dd>{a}</dd></div>)}</dl>}
+            {picked.length > 0 && <p>Added to your notes.</p>}
+          </div>
         </div>
         <form ref={form} className="form" onSubmit={prepare} noValidate>
           {field('company', 'Company', { autoComplete: 'organization' }, true)}
@@ -91,7 +101,7 @@ export default function Enquiry() {
           {field('email', 'Email', { type: 'email', autoComplete: 'email', inputMode: 'email' }, true)}
           <div className="field">
             <label htmlFor="f-step">First step</label>
-            <select id="f-step" name="step" defaultValue={enquiry.steps[0]}>{enquiry.steps.map((s) => <option key={s}>{s}</option>)}</select>
+            <select id="f-step" name="step" value={step} onChange={(e) => setStep(e.target.value)}>{enquiry.steps.map((s) => <option key={s}>{s}</option>)}</select>
           </div>
           {field('containers', 'Containers (40 ft HC)', { inputMode: 'numeric', defaultValue: '1' })}
           {field('need', 'Growing need')}
@@ -102,16 +112,24 @@ export default function Enquiry() {
           </div>
           <div className="field--wide form__go">
             <button className="btn btn--solid btn--big">Prepare enquiry</button>
-            <p>* Needed. Nothing is sent: you get a summary to copy.</p>
+            <p>* Needed. You see a summary first and choose how to send it.</p>
           </div>
+          <p className="field--wide form__privacy">{PRIVACY}</p>
           {summary && (
             <div className="field--wide summary" id="summary" tabIndex={-1} role="region" aria-label="Your enquiry">
               <h3>Your enquiry</h3>
               <pre id="summary-text">{text}</pre>
               <div className="summary__go">
-                <button type="button" className="btn btn--solid" onClick={copy}>Copy enquiry</button>
-                <p role="status">{copied}</p>
+                {CONTACT_EMAIL
+                  ? <a className="btn btn--solid" href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Enquiry to ${BRAND}: cocopeat blocks`)}&body=${encodeURIComponent(text.replace(/\n/g, '\r\n'))}`}>Send by email</a>
+                  : <button type="button" className="btn btn--solid" disabled aria-describedby="soon">Send by email</button>}
+                {WHATSAPP_NUMBER
+                  ? <a className="btn btn--solid" href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+                  : <button type="button" className="btn btn--solid" disabled aria-describedby="soon">Send on WhatsApp</button>}
+                <button type="button" className="btn btn--line" onClick={copy}>Copy enquiry</button>
               </div>
+              {(!CONTACT_EMAIL || !WHATSAPP_NUMBER) && <p id="soon" className="summary__soon">{CONTACT_EMAIL || WHATSAPP_NUMBER ? 'The other way to send is coming soon.' : `${SOON}. Until then you can copy your enquiry.`}</p>}
+              <p role="status">{copied}</p>
             </div>
           )}
         </form>

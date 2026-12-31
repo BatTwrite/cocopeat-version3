@@ -24,7 +24,7 @@ function noise3(x, y, z) {
  * Pressed-block shape: rounded edges with small chips, faces that are not quite flat.
  * UVs match the sheet in textures.js (upper half sides, lower half top and bottom).
  */
-export function blockGeometry({ w, h, d }, { n = 26, r = 0.02, uneven = 0.0045, chips = 1 } = {}) {
+export function blockGeometry({ w, h, d }, { n = 26, r = 0.02, uneven = 0.0045, chips = 1, bulge = 0, layers = 0 } = {}) {
   const g = new THREE.BoxGeometry(2, 2, 2, n, Math.max(4, Math.round(n * 0.6)), n);
   const p = g.attributes.position;
   const uv = g.attributes.uv;
@@ -47,6 +47,15 @@ export function blockGeometry({ w, h, d }, { n = 26, r = 0.02, uneven = 0.0045, 
     dir.normalize();
     let out = r + (noise3(v.x * 7 + 3, v.y * 9, v.z * 7) - 0.5) * 2 * uneven + (noise3(v.x * 31, v.y * 44 + 9, v.z * 31) - 0.5) * uneven * 0.9;
     if (edge && chips) out -= Math.max(0, noise3(v.x * 17 + 5, v.y * 17, v.z * 17 + 2) - 0.56) * 0.05 * chips;
+    if (bulge) { // swollen in the middle of each face, most on the sides
+      const m = (1 - (2 * v.x / w) ** 2) * (1 - (2 * v.z / d) ** 2);
+      const s = (1 - (2 * v.y / h) ** 2) * (Math.abs(dir.x) > 0.7 ? 1 - (2 * v.z / d) ** 2 : 1 - (2 * v.x / w) ** 2);
+      out += bulge * (Math.abs(dir.y) > 0.7 ? m * 0.5 : Math.max(0, s));
+    }
+    if (layers && Math.abs(dir.y) < 0.75) { // pressed in layers: ledges that come and go along the side
+      const q = v.y / layers + noise3(v.x * 5, v.y * 3, v.z * 5) * 1.6;
+      out -= Math.pow(1 - Math.abs((q - Math.floor(q)) * 2 - 1), 5) * layers * 0.22 * noise3(v.x * 9 + 4, Math.floor(q) * 3.1, v.z * 9);
+    }
     v.copy(inn).addScaledVector(dir, out);
     p.setXYZ(i, v.x, v.y, v.z);
   }
@@ -69,7 +78,7 @@ export function blockGeometry({ w, h, d }, { n = 26, r = 0.02, uneven = 0.0045, 
 
 /* ------------------------------------------------------------------ Contact shadows */
 /** Bakes soft occlusion under everything that stands on the ground, from Kit footprints. */
-export function bakeContact(prints, [x0, z0, x1, z1], { res = 512, y = 0.02, reach = 0.7, strength = 0.7, blurs = [0.1, 0.55] } = {}) {
+export function bakeContact(prints, [x0, z0, x1, z1], { res = 512, y = 0.02, reach = 0.7, strength = 0.3, blurs = [0.1, 0.55] } = {}) {
   const w = x1 - x0;
   const d = z1 - z0;
   const W = w >= d ? res : Math.round((res * w) / d);
@@ -145,7 +154,7 @@ export function contactBlob(w, d, strength = 0.7, soft = 0.35) {
     new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-      uniforms: { uS: { value: new THREE.Vector2(w, d) }, uK: { value: strength }, uE: { value: soft } },
+      uniforms: { uS: { value: new THREE.Vector2(w, d) }, uK: { value: strength * 0.45 }, uE: { value: soft } },
       vertexShader: 'varying vec2 vP; uniform vec2 uS; void main(){ vP=(uv-.5)*uS; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: 'varying vec2 vP; uniform vec2 uS; uniform float uK,uE; void main(){ vec2 e=(uS*.5-abs(vP))/uE; e=smoothstep(0.,1.,e); gl_FragColor=vec4(0.,0.,0.,e.x*e.y*uK); }',
     })
@@ -236,6 +245,22 @@ export function loadSlot(n, { w, h, d }) {
 }
 
 /** Labelled blocks on a pallet under stretch film: 2 x 2 x 5. Origin on the ground, clone to repeat. */
+export function realLoad(M) {
+  const [w, h, d] = [0.29, 0.148, 0.29];
+  const group = new THREE.Group();
+  const k = new Kit();
+  pallet(k, M, 0, 0, 0, 1.54, 1.24);
+  const [NX, NZ, NY] = [5, 4, 10]; // 200 blocks, about a ton
+  k.add(softBox(1.53, NY * (h + 0.003), 1.23, 0.02), M.stretch, [0, 0.2 + (NY * (h + 0.003)) / 2, 0]);
+  const blocks = new THREE.InstancedMesh(blockGeometry({ w, h, d }, { n: 5, r: 0.014, uneven: 0.003, chips: 0 }), M.wrap, NX * NY * NZ);
+  blocks.castShadow = blocks.receiveShadow = true;
+  const r = rng(77);
+  let i = 0;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) for (let z = 0; z < NZ; z++)
+    setInstance(blocks, i++, (x - 2) * 0.3 + (r() - 0.5) * 0.006, 0.2 + h / 2 + y * (h + 0.003), (z - 1.5) * 0.3 + (r() - 0.5) * 0.006, x === 0 || x === 4 ? 0 : (r() - 0.5) * 0.02);
+  group.add(k.build(), blocks);
+  return group;
+}
 export function blockLoad(M, { w, h, d }) {
   const group = new THREE.Group();
   const k = new Kit();
@@ -288,6 +313,20 @@ export function forklift(M) {
   k.box(M.dark, 0.05, 0.08, 0.9, [0.98, 0.55, 0]);
   k.cyl(M.steel, 0.04, 2, [0.82, 1.3, 0], undefined, 12);
   k.cyl(M.lampBlink, 0.05, 0.1, [-0.7, 2.2, 0.3], undefined, 14);
+  for (const s of [-1, 1]) {
+    // Lift chains over their rollers, hoses, load backrest, hub nuts, mudguards, steps
+    k.bar(M.dark, [0.9, 0.5, s * 0.12], [0.9, 2.56, s * 0.12], 0.014, 6);
+    k.cyl(M.steel, 0.05, 0.03, [0.9, 2.58, s * 0.12], [Math.PI / 2, 0, 0], 18);
+    k.tube(M.rubber, [[0.84, 2.5, s * 0.2], [0.8, 1.6, s * 0.22], [0.72, 0.9, s * 0.24], [0.5, 0.72, s * 0.26]], 0.012);
+    k.bar(M.dark, [1.0, 0.6, s * 0.43], [1.0, 1.28, s * 0.43], 0.016, 8);
+    for (let i = 0; i < 6; i++) { const a = i * 1.047; k.cyl(M.steel, 0.016, 0.02, [0.5 + Math.cos(a) * 0.1, 0.34 + Math.sin(a) * 0.1, s * 0.636], [Math.PI / 2, 0, 0], 6); }
+    k.add(new THREE.TorusGeometry(0.39, 0.02, 6, 24, Math.PI).scale(1, 1, 5), M.dark, [0.5, 0.34, s * 0.5]);
+    k.add(softBox(0.3, 0.03, 0.12, 0.006), M.dark, [-0.12, 0.34, s * 0.58]);
+    k.cyl(M.dark, 0.05, 0.05, [0.42, 2.0, s * 0.42], [0, 0, Math.PI / 2], 16);
+  }
+  for (let i = 0; i < 5; i++) k.bar(M.dark, [1.0, 0.62, -0.3 + i * 0.15], [1.0, 1.28, -0.3 + i * 0.15], 0.009, 6);
+  k.bar(M.dark, [1.0, 1.28, -0.43], [1.0, 1.28, 0.43], 0.016, 8);
+  k.cyl(M.steel, 0.09, 0.7, [-0.9, 1.42, 0], [Math.PI / 2, 0, 0], 20); // gas bottle
   return k;
 }
 

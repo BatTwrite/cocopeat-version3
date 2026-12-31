@@ -3,10 +3,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Kit, rng, ss, seg, lerp, setInstance, clamp01, softBox } from './utils.js';
 import { TUNE } from './tune.js';
 import { ROLL } from './scans.js';
-import { bakeContact, contactBlob, pallet, cartonLoad, blockLoad, forklift, flag } from './props.js';
-import { BLOCK, PALLET } from './factory.js';
+import { bakeContact, contactBlob, pallet, cartonLoad, realLoad, forklift, flag } from './props.js';
+import { PALLET } from './factory.js';
 
-export const BOX = { L: 11, W: 2.44, H: 2.6 };
+export const BOX = { L: 12.19, W: 2.44, H: 2.9 }; // 40 ft high cube, true size
 /** Where the container stands in the yard while it is loaded. Its doors face -x. */
 export const SKID = new THREE.Vector3(23, 0.02, 0);
 const LANE_Z = -4.2;
@@ -68,7 +68,7 @@ export function createContainer(M) {
   root.add(k.build());
   const livery = new THREE.PlaneGeometry(7, 1.5);
   const back = new THREE.Mesh(livery, M.livery);
-  back.position.set(0, 1.35, -W / 2 - 0.005);
+  back.position.set(0, 1.5, -W / 2 - 0.005);
   back.rotation.y = Math.PI;
   root.add(back);
 
@@ -76,7 +76,7 @@ export function createContainer(M) {
   wall.position.set(0, 0.15, W / 2 - 0.02);
   wall.castShadow = wall.receiveShadow = true;
   const logo = new THREE.Mesh(livery, M.livery);
-  logo.position.set(0, 1.35, W / 2 + 0.005);
+  logo.position.set(0, 1.5, W / 2 + 0.005);
   root.add(wall, logo);
   // Number, type code: top right of both sides
   const sheet = (w, h, u0, v0, u1, v1) => {
@@ -96,7 +96,7 @@ export function createContainer(M) {
     const d = new Kit();
     const w = W / 2 - 0.02;
     d.box(M.container, 0.05, H - 0.3, w, [0, H / 2, (-s * w) / 2]);
-    for (let i = 0; i < 5; i++) d.box(M.containerDark, 0.03, 0.05, w - 0.12, [-0.035, 0.45 + i * 0.43, (-s * w) / 2]);
+    for (let i = 0; i < 6; i++) d.box(M.containerDark, 0.03, 0.05, w - 0.12, [-0.035, 0.4 + i * 0.42, (-s * w) / 2]);
     // Locking bars with cams, keepers, guides and handles
     for (const q of [0.3, 0.74]) {
       const z = -s * w * q;
@@ -197,18 +197,27 @@ function createTruck(M) {
   };
 
   const k = new Kit();
-  for (const s of [-1, 1]) k.box(M.trailer, 11, 0.26, 0.16, [0, 0.98, s * 0.5]);
-  for (let x = -5.3; x <= 5.4; x += 1.78) k.box(M.trailer, 0.16, 0.14, 2.4, [x, DECK_Y - 0.09, 0]);
+  for (const s of [-1, 1]) k.box(M.trailer, 12.2, 0.26, 0.16, [0, 0.98, s * 0.5]);
+  for (let x = -5.9; x <= 6; x += 1.96) k.box(M.trailer, 0.16, 0.14, 2.4, [x, DECK_Y - 0.09, 0]);
   for (const s of [-1, 1]) {
-    k.box(M.trailer, 11, 0.12, 0.07, [0, DECK_Y - 0.08, s * 1.18]);
+    k.box(M.trailer, 12.2, 0.12, 0.07, [0, DECK_Y - 0.08, s * 1.18]);
     k.box(M.trailer, 3.6, 0.5, 0.04, [0.9, 0.78, s * 1.16]);
     k.box(M.dark, 0.14, 0.75, 0.14, [3.1, 0.55, s * 0.72]);
     k.box(M.trailer, 3.9, 0.05, 0.42, [-3.7, 1.04, s * 0.98]);
-    k.box(M.lampRed, 0.05, 0.14, 0.42, [-5.53, 0.9, s * 0.85]);
-    k.box(M.lampAmber, 0.05, 0.14, 0.14, [-5.53, 0.9, s * 0.52]);
+    k.box(M.lampRed, 0.05, 0.14, 0.42, [-6.13, 0.9, s * 0.85]);
+    k.box(M.lampAmber, 0.05, 0.14, 0.14, [-6.13, 0.9, s * 0.52]);
     for (let i = 0; i < 4; i++) k.box(M.lampAmber, 0.1, 0.05, 0.03, [-2 + i * 1.8, 1.0, s * 1.22]);
   }
-  k.box(M.dark, 0.1, 0.16, 2.3, [-5.5, 0.55, 0]);
+  k.box(M.dark, 0.1, 0.16, 2.3, [-6.1, 0.55, 0]);
+  for (const s of [-1, 1]) {
+    for (const y of [0.52, 0.78]) k.box(M.steel, 3.2, 0.1, 0.035, [-0.35, y, s * 1.2]); // side guard
+    for (const x of [-1.7, -0.35, 1]) k.box(M.dark, 0.06, 0.5, 0.05, [x, 0.75, s * 1.16]);
+    for (const x of [-4.9, -3.65, -2.4]) k.add(new THREE.TorusGeometry(0.58, 0.012, 6, 22, Math.PI).scale(1, 1, 16), M.rubber, [x, 0.5, s * 0.98]); // mudguards
+    k.box(M.dark, 0.03, 0.42, 0.46, [-5.75, 0.55, s * 0.98]);
+    for (const x of [-5.9, 5.9]) k.box(M.steel, 0.16, 0.08, 0.16, [x, DECK_Y - 0.02, s * 1.08]); // twist locks
+    k.tube(M.dark, [[-4.9, 0.75, s * 0.3], [-2, 0.8, s * 0.34], [2, 0.82, s * 0.32], [4.2, 0.9, s * 0.2]], 0.016);
+  }
+  k.cyl(M.steel, 0.16, 0.9, [-1.6, 0.72, 0], [0, 0, Math.PI / 2], 22);
   trailer.add(k.build());
   for (const x of [-4.9, -3.65, -2.4]) for (const s of [-1, 1]) addWheel(trailer, x, s * 0.98);
 
@@ -284,6 +293,20 @@ function createTruck(M) {
       for (let i = 0; i < 12; i++) c.beam(M.rubber, pts[i], pts[i + 1], w, 0.02);
     }
   }
+  // Roof deflector, door skin, exhaust stack, marker lamps, tow eyes, fog lamps, wing mirrors' second glass
+  c.add(slab([[6.72, 3.8], [7.86, 3.86], [7.5, 4.12], [6.72, 4.34]], 1.9, 0.05), M.cab);
+  for (const s of [-1, 1]) {
+    c.add(slab([[6.72, 3.7], [7.3, 3.8], [6.95, 4.05], [6.72, 4.2]], 0.05, 0.02, s * 1.06), M.cab);
+    c.add(new RoundedBoxGeometry(1.3, 0.42, 0.05, 3, 0.02), M.cab, [5.95, 0.72, s * 1.2]);
+    c.add(new RoundedBoxGeometry(0.14, 0.12, 0.26, 3, 0.03), M.lampWhite, [8.79, 0.5, s * 0.86]);
+    c.cyl(M.steel, 0.03, 0.05, [8.84, 0.46, s * 0.4], [0, 0, Math.PI / 2], 16);
+    c.add(new RoundedBoxGeometry(0.03, 0.5, 0.22, 2, 0.01), M.glass, [8.485, 2.6, s * 1.46]);
+    c.add(new RoundedBoxGeometry(0.03, 0.18, 0.22, 2, 0.01), M.glass, [8.485, 2.28, s * 1.46]);
+    c.box(M.rubber, 0.5, 0.02, 0.012, [7.9, 1.32, s * 1.222]);
+    c.bar(M.steel, [7.02, 1.5, s * 1.27], [7.02, 2.9, s * 1.27], 0.016); // grab rail
+    c.add(new THREE.TorusGeometry(0.66, 0.03, 8, 28, Math.PI).scale(1, 1, 3), M.rubber, [7.75, 0.6, s * 1.17]);
+  }
+  for (let i = 0; i < 5; i++) c.box(M.lampAmber, 0.05, 0.05, 0.11, [7.92, 3.9, -0.8 + i * 0.4]);
   cab.add(c.build());
 
   const under = contactBlob(11.6, 2.9, 0.72, 0.7);
@@ -335,9 +358,53 @@ const S0 = sAtX(SKID.x);
 const S1 = sAtX(CRANE_X);
 const at = (s, out = new THREE.Vector3()) => curve.getPointAt(clamp01(s / ROAD_LEN), out);
 
+/** Containers of the other lines: real folded sheet, rails, corner castings, doors with lock rods. One colour each. */
+let stackGeo = null;
 export function boxesMesh(M, count) {
-  const m = new THREE.InstancedMesh(new THREE.BoxGeometry(BOX.L, BOX.H, BOX.W), M.boxes, count);
+  const { L, W, H } = BOX;
+  if (!stackGeo) {
+    const k = new Kit();
+    const c = -H / 2; // instances are placed by their middle
+    const P = M.boxPaint;
+    const side = corrugated(L - 0.3, H - 0.3);
+    k.add(side, P, [0, c + 0.15, W / 2 - 0.02]);
+    k.add(side, P, [0, c + 0.15, -W / 2 + 0.02], [0, Math.PI, 0]);
+    k.add(corrugated(W - 0.3, H - 0.3), P, [L / 2 - 0.04, c + 0.15, 0], [0, Math.PI / 2, 0]);
+    k.add(corrugated(L - 0.3, W - 0.2, 0.5, 0.03), P, [0, c + H - 0.05, W / 2 - 0.1], [-Math.PI / 2, 0, 0]);
+    for (const y of [0.075, H - 0.06]) {
+      for (const s of [-1, 1]) k.box(P, L, 0.14, 0.12, [0, c + y, s * (W / 2 - 0.06)]);
+      for (const x of [-1, 1]) k.box(P, 0.12, 0.14, W, [x * (L / 2 - 0.06), c + y, 0]);
+    }
+    for (const x of [-1, 1]) for (const s of [-1, 1]) {
+      k.box(P, 0.16, H, 0.16, [x * (L / 2 - 0.08), 0, s * (W / 2 - 0.08)]);
+      for (const y of [0.07, H - 0.07]) k.box(P, 0.2, 0.15, 0.19, [x * (L / 2 - 0.09), c + y, s * (W / 2 - 0.08)]);
+    }
+    const w = W / 2 - 0.1;
+    for (const s of [-1, 1]) {
+      k.box(P, 0.05, H - 0.3, w - 0.02, [-L / 2 + 0.05, 0, (s * w) / 2]);
+      for (let i = 0; i < 5; i++) k.box(P, 0.03, 0.05, w - 0.14, [-L / 2 + 0.015, c + 0.5 + i * 0.48, (s * w) / 2]);
+      for (const q of [0.28, 0.72]) {
+        k.bar(P, [-L / 2 - 0.02, c + 0.1, s * w * q], [-L / 2 - 0.02, c + H - 0.1, s * w * q], 0.02, 8);
+        k.bar(P, [-L / 2 - 0.045, c + 1.1, s * w * q], [-L / 2 - 0.045, c + 1.07, s * (w * q - 0.26)], 0.012, 6);
+        for (const y of [0.2, 1.4, H - 0.2]) k.box(P, 0.05, 0.06, 0.12, [-L / 2 - 0.005, c + y, s * w * q]);
+      }
+    }
+    stackGeo = k.build().children[0].geometry;
+  }
+  const m = new THREE.InstancedMesh(stackGeo, M.boxPaint, count);
   m.castShadow = m.receiveShadow = true;
+  // Number and type code, top right of both sides
+  const plate = new THREE.PlaneGeometry(1.45, 0.36);
+  plate.attributes.uv.array.set([0, 1, 1, 1, 0, 0.75, 1, 0.75]);
+  for (const s of [-1, 1]) {
+    const g = plate.clone().rotateY(s > 0 ? 0 : Math.PI).translate(s * (L / 2 - 1.15), H / 2 - 0.42, s * (W / 2 + 0.004));
+    const t = new THREE.InstancedMesh(g, M.marks, count);
+    t.instanceMatrix = m.instanceMatrix;
+    t.frustumCulled = false;
+    Object.defineProperty(t, 'count', { get: () => m.count, set: () => {} });
+    m.add(t);
+  }
+  m.frustumCulled = false;
   return m;
 }
 export const CARGO = TUNE.cargo;
@@ -426,7 +493,7 @@ export function createLogistics(M, { low, trees }) {
 
   /* ---------- Loading yard ---------- */
   const y = new Kit();
-  const LOADS = [[18.2, 0, 6.1, 3, 0.05], [20.3, 0, 6.3, 2, -0.04], [32.2, 0, 5.6, 3, 0.1]];
+  const LOADS = [[24.6, 0, 5.2, 3, 0.05], [27, 0, 5.4, 2, -0.04], [32.2, 0, 5.6, 3, 0.1]];
   for (const [px, py, pz] of LOADS) pallet(y, M, px, py, pz);
   yard.add(y.build(), cartonLoad(M, LOADS));
   for (const [i, c] of ['#1c5fa8', '#e9ecee', '#2c7f50'].entries()) {
@@ -442,7 +509,7 @@ export function createLogistics(M, { low, trees }) {
     for (const [x, z] of rows) {
       const n = tall + ((r() * 1.9) | 0);
       for (let h = 0; h < n && i < rows.length * 4; h++) {
-        setInstance(mesh, i, x + r() * 0.25, BOX.H / 2 + h * BOX.H, z);
+        setInstance(mesh, i, x + r() * 0.12, BOX.H / 2 + h * BOX.H, z);
         mesh.setColorAt(i++, col.set(CARGO[(r() * CARGO.length) | 0]));
       }
       prints.push([x - BOX.L / 2, z - BOX.W / 2, x + BOX.L / 2, z + BOX.W / 2, 0, 3]);
@@ -459,7 +526,7 @@ export function createLogistics(M, { low, trees }) {
   const N = 6;
   const TRIPS = 2;
   const slotX = (i) => SKID.x + BOX.L / 2 - 1.0 - i * 1.62;
-  const unit = blockLoad(M, BLOCK);
+  const unit = realLoad(M);
   const loads = Array.from({ length: N }, () => { // (the first one in is the pallet just stacked in the packing hall)
     const g = unit.clone();
     yard.add(g);
@@ -541,8 +608,8 @@ export function createLogistics(M, { low, trees }) {
   const lp = [];
   stackUp(lifting, lp, 53, [[-2, -26], [10.5, -26], [23, -26], [35.5, -26], [48, -26], [60.5, -26], [-2, -29], [10.5, -29], [23, -29], [35.5, -29], [48, -29], [60.5, -29], [62, -9], [62, -12], [62, -15]], 3);
   const paint = (mat, x, z, w, d) => st.add(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat, [x, 0.022, z]);
-  for (const z of [-1.9, 1.9]) paint(M.lineY, 23, z, 13.4, 0.14);
-  for (const x of [16.3, 29.7]) paint(M.lineY, x, 0, 0.14, 3.94);
+  for (const z of [-1.9, 1.9]) paint(M.lineY, 23, z, 14.6, 0.14);
+  for (const x of [15.7, 30.3]) paint(M.lineY, x, 0, 0.14, 3.94);
   for (let i = 0; i < 7; i++) paint(M.line, -4 + i * 12.5, -22.5, 0.14, 4);
   for (const x of [4, 46]) {
     st.cyl(M.steel, 0.16, 15, [x, 7.5, -21], undefined, 12, 0.28);
@@ -742,13 +809,14 @@ export function createLogistics(M, { low, trees }) {
     const jump = Math.min(1.2, Math.abs(rolled - before));
     if (dt > 0) ROLL.uRollS.value += (jump - ROLL.uRollS.value) * 0.2;
     before = rolled;
+    ROLL.uRollS.value = 0; // real motion blur now, see expose() in world.js
     passing.position.x = -(rolled % LOOP);
     truck.trailer.position.copy(pose.pos);
     truck.trailer.position.x += leave;
     truck.trailer.position.y = bump;
     truck.trailer.rotation.y = pose.yaw;
     truck.cab.position.copy(pose.cpos);
-    truck.cab.position.x += leave;
+    truck.cab.position.x += leave + 0.62; // clear of the longer box
     truck.cab.position.y = bumpCab;
     truck.cab.rotation.set(0, pose.cyaw, pitch);
     truck.wheels.forEach(({ g, r }) => {

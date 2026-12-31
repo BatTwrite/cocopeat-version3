@@ -100,10 +100,10 @@ function stencilCanvas() {
 }
 
 function shipNameCanvas() {
-  const [c, g] = canvas(1024, 128);
+  const [c, g] = canvas(2048, 256);
   g.fillStyle = INK;
-  g.font = `800 100px ${HEAD}`;
-  g.fillText(TUNE.brand.toUpperCase(), 10, 100);
+  g.font = `800 200px ${HEAD}`;
+  g.fillText(TUNE.brand.toUpperCase(), 20, 200);
   return c;
 }
 
@@ -113,30 +113,34 @@ export function createMaterials(artwork, sheets) {
   const logo = tinted(artwork, INK); // white on steel
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const phys = (o) => new THREE.MeshPhysicalMaterial(o);
-  const paint = (color, o) => std({ color, roughness: T.paint.roughness, metalness: 0.1, ...o });
+  const paint = (color, o) => std({ color, roughness: T.paint.roughness, metalness: T.paint.metal, ...o });
   const lamp = (color, emissive, k) => std({ color, emissive, emissiveIntensity: k, roughness: 0.4 });
   const L = T.lamps;
   const decal = (c) => std({ map: tex(c), transparent: true, roughness: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   // Clear plastic and glass add their highlights to what is behind them and never cloud it
   const clear = (o, shine) => phys({ color: '#000', transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, envMapIntensity: shine, ...o });
   const flat = new THREE.Vector2(1, 1);
+  // Light from the surroundings reaches every corner, whatever stands in the way. The sky lamp in world.js does that
+  // job with shadows, so only a little of it is left; reflections stay as they are
+  const G = 'iblIrradiance += getIBLIrradiance( geometryNormal );';
+  THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.replace(G, G.replace(' );', ' ) * .3;'));
   const n = (k) => flat.clone().multiplyScalar(k);
 
   const M = {
     paint: paint(S.machine),
     paintDark: paint(S.machineDark),
-    housing: paint(S.housing, { roughness: 0.52, metalness: 0.25 }), // drive housings
+    housing: paint(S.housing), // drive housings
     frame: paint(S.conveyor),
     green: paint(S.elevator),
     stripe: paint(S.cabStripe),
     trailer: paint(S.trailer),
     safety: paint(S.safety),
-    steel: std({ color: S.steel, roughness: 0.36, metalness: 0.95 }),
-    steel2: std({ color: S.steel, roughness: 0.42, metalness: 0.92, side: THREE.DoubleSide }),
+    steel: std({ color: S.steel, roughness: 0.3, metalness: 0.9 }),
+    steel2: std({ color: S.steel, roughness: 0.32, metalness: 0.9, side: THREE.DoubleSide }),
     dark: std({ color: S.fittings, roughness: 0.62, metalness: 0.2 }),
-    rubber: std({ color: S.tyre, roughness: 0.9 }),
-    belt: std({ color: S.belt, roughness: 0.88 }),
-    beltTop: std({ map: sheets.beltMap, normalMap: sheets.beltNormal, roughness: 0.86 }),
+    rubber: std({ color: S.tyre, roughness: 0.95 }),
+    belt: std({ color: S.belt, roughness: 0.95 }),
+    beltTop: std({ map: sheets.beltMap, normalMap: sheets.beltNormal, roughness: 0.95 }),
     copper: std({ color: '#a8683a', roughness: 0.42, metalness: 0.85 }),
     red: paint('#c4201a', { roughness: 0.35 }),
     lampGreen: lamp('#8fe08a', '#2fd44a', L.green),
@@ -170,16 +174,17 @@ export function createMaterials(artwork, sheets) {
       clearcoatNormalMap: sheets.wrapNormal, clearcoatNormalScale: n(T.wrap.wrinkle),
     }),
     carton: std({ map: sheets.cartonMap, normalMap: sheets.cartonNormal, roughness: 0.9 }),
-    stretch: clear({ normalMap: sheets.stretch, normalScale: n(1.1), roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.12 }, 0.85),
+    stretch: clear({ normalMap: sheets.stretch, normalScale: n(1.1), roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.12 }, 0.85),
     grain: std({ color: '#ffffff', roughness: 1 }),
-    acrylic: clear({ roughness: 0.12, specularIntensity: 0.35 }, 0.5),
+    acrylic: clear({ roughness: 0.08, specularIntensity: 0.35 }, 0.5),
     film: phys({
-      color: '#d5ddd2', roughness: 0.14, normalMap: sheets.stretch, normalScale: n(0.8), transparent: true, opacity: 0.3,
+      color: '#d5ddd2', roughness: 0.15, normalMap: sheets.stretch, normalScale: n(0.8), transparent: true, opacity: 0.3,
       side: THREE.DoubleSide, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.08,
     }),
-    shell: clear({ normalMap: sheets.stretch, normalScale: n(0.7), roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.16 }, 1.1), // stretch film, tight round a block
-    container: paint(S.container, { side: THREE.DoubleSide }),
-    containerDark: paint(S.containerFrame),
+    shell: clear({ normalMap: sheets.stretch, normalScale: n(0.7), roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.16 }, 1.1), // stretch film, tight round a block
+    container: paint(S.container, { roughness: 0.55, side: THREE.DoubleSide }),
+    containerDark: paint(S.containerFrame, { roughness: 0.55 }),
+    boxPaint: paint('#ffffff', { roughness: 0.55, side: THREE.DoubleSide }),
     boxSide: std({ map: sheets.sideMap, normalMap: sheets.sideNormal, roughness: 0.62, metalness: 0.1 }),
     boxDoor: std({ map: sheets.doorMap, normalMap: sheets.doorNormal, roughness: 0.62, metalness: 0.1 }),
     boat: paint(S.lifeboat),
@@ -190,9 +195,9 @@ export function createMaterials(artwork, sheets) {
     forklift: paint(S.forklift),
     wallHall: std({ color: S.wallHall, roughness: 0.8 }),
     floorHall: std({ color: S.floorHall, roughness: 0.46 }),
-    quay: std({ color: S.quay, roughness: 0.9 }),
+    quay: std({ color: S.quay, roughness: 0.92 }),
     cab: phys({ color: S.cab, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.12 }),
-    glass: std({ color: S.glazing, roughness: 0.06, metalness: 0.6 }),
+    glass: std({ color: S.glazing, roughness: 0.08, metalness: 0.6 }),
     cabin: std({ color: S.glazing, roughness: 0.1, metalness: 0.5, emissive: '#ffcf8f', emissiveIntensity: 0 }), // ship windows, lit at dusk
     hull: paint(S.hull, { side: THREE.DoubleSide }),
     hullLow: paint(S.hullLow, { side: THREE.DoubleSide }),

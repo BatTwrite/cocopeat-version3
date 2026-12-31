@@ -13,17 +13,16 @@ export default function Film({ api, phase, setPhase, goTo }) {
   const lens = useRef(null);
   const track = useRef(null);
   const stage = useRef(null);
-  const wipe = useRef(null);
+  const hold = useRef(null);
   const skip = useRef(null);
 
   useEffect(() => {
     const L = window.gaiaLoader;
     let dead = false;
     const film = createFilm({
-      canvas: canvas.current, over: over.current, lens: lens.current, track: track.current, stage: stage.current, wipe: wipe.current,
+      canvas: canvas.current, over: over.current, lens: lens.current, track: track.current, stage: stage.current, hold: hold.current,
       onPhase: (p) => {
         if (dead) return;
-        // Unlocked while the wipe still covers everything: this restyles the whole page, and the first swipe must count
         if (p === 'play') document.documentElement.classList.remove('is-intro');
         setPhase(p);
       },
@@ -62,19 +61,26 @@ export default function Film({ api, phase, setPhase, goTo }) {
         <div className="lens" ref={lens} role="img" aria-label="Film: one cocopeat block on its way from the coconut grove to a ship at sea">
           <canvas ref={canvas} />
           <canvas ref={over} style={{ opacity: 0 }} />
+          <canvas ref={hold} width="1" height="1" style={{ opacity: 0 }} />
         </div>
 
         <div className="ui">
-          <section className="hero" data-clip="hero" data-in="-1" data-out="0.62">
+          <section className="hero" data-clip="hero" data-in="-1" data-out="0.8">
             <h1 className="giant hero__title" aria-label={hero.title.join(' ')}>{words(hero.title)}</h1>
             <p className="hero__note hero__note--left">{hero.left.map((l) => <span key={l}>{l} </span>)}</p>
             <p className="hero__note hero__note--right">{hero.right.map((l) => <span key={l}>{l} </span>)}</p>
           </section>
 
           <section className="origin" data-clip="origin" data-in={PACE.card[0]} data-out={PACE.card[1]}>
-            <h2 className="giant origin__title" aria-label={origin.lines.join(' ')}>{words(origin.lines)}</h2>
-            <p className="origin__text">{origin.text}</p>
-            <p className="place">{origin.chip}</p>
+            <div className="origin__card">
+              <h2 className="giant origin__title" aria-label={origin.lines.join(' ')}>{words(origin.lines)}</h2>
+              <p className="origin__text">{origin.text}</p>
+              <p className="place">{origin.chip}</p>
+              <div className="card__go">
+                <button type="button" className="btn btn--line" onClick={() => goTo('hero')} aria-label="Previous: Start">Previous</button>
+                <button type="button" className="btn btn--solid" onClick={() => goTo('pour')} aria-label="Next: Pour">Next</button>
+              </div>
+            </div>
           </section>
 
           {clips.map((c, i) => c.word && (
@@ -84,7 +90,7 @@ export default function Film({ api, phase, setPhase, goTo }) {
             </div>
           ))}
 
-          <section className="show" data-clip="product" data-in="0.1" data-out="1" aria-labelledby="t-product">
+          <section className="show" data-clip="product" data-in="0.12" data-out="1" aria-labelledby="t-product">
             <h2 id="t-product" className="giant show__title" aria-label={product.title.join(' ')}>{words(product.title)}</h2>
             <p className="show__text">{product.text}</p>
             <div className="show__side">
@@ -94,13 +100,12 @@ export default function Film({ api, phase, setPhase, goTo }) {
           </section>
 
           <nav className="dots" aria-label="Stages of the story">
-            {clips.map((c) => <button type="button" key={c.id} data-dot aria-label={c.nav} title={c.nav} onClick={() => goTo(c.id)} />)}
+            {clips.map((c, n) => <button type="button" key={c.id} data-dot aria-label={n ? `${String(n).padStart(2, '0')} ${c.nav}` : c.nav} title={c.nav} onClick={() => goTo(c.id)} />)}
           </nav>
           <p className="cue" data-cue aria-hidden="true">Scroll</p>
           <div className="bar" aria-hidden="true"><i data-bar /></div>
         </div>
 
-        <div className="wipe" ref={wipe} aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 12V7C16 1 30 1 48 6s34 5 52 0v6Z" /></svg><i /><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M0 0v5c16 6 30 6 48 1s34-5 52 0V0Z" /></svg></div>
         {phase === 'intro' && <button type="button" className="skipintro" ref={skip} onClick={() => api.current?.skip()}>Skip intro</button>}
       </div>
     </div>
