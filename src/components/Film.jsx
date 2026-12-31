@@ -10,7 +10,6 @@ const words = (list) => list.map((w, i) => <Fragment key={w}><span className="ma
 export default function Film({ api, phase, setPhase, goTo }) {
   const canvas = useRef(null);
   const over = useRef(null);
-  const lens = useRef(null);
   const track = useRef(null);
   const stage = useRef(null);
   const hold = useRef(null);
@@ -20,7 +19,7 @@ export default function Film({ api, phase, setPhase, goTo }) {
     const L = window.gaiaLoader;
     let dead = false;
     const film = createFilm({
-      canvas: canvas.current, over: over.current, lens: lens.current, track: track.current, stage: stage.current, hold: hold.current,
+      canvas: canvas.current, over: over.current, track: track.current, stage: stage.current, hold: hold.current,
       onPhase: (p) => {
         if (dead) return;
         if (p === 'play') document.documentElement.classList.remove('is-intro');
@@ -58,7 +57,7 @@ export default function Film({ api, phase, setPhase, goTo }) {
   return (
     <div className="track" id="top" ref={track} style={{ '--wide': sum(lengths(false)), '--tall': sum(lengths(true)) }}>
       <div className="stage" ref={stage}>
-        <div className="lens" ref={lens} role="img" aria-label="Film: one cocopeat block on its way from the coconut grove to a ship at sea">
+        <div className="lens" role="img" aria-label="Film: one cocopeat block on its way from the coconut grove to a ship at sea">
           <canvas ref={canvas} />
           <canvas ref={over} style={{ opacity: 0 }} />
           <canvas ref={hold} width="1" height="1" style={{ opacity: 0 }} />

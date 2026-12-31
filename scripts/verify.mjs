@@ -130,6 +130,7 @@ async function walk(part, opts) {
   let n = 2;
   const shoot = async (id, u, name) => {
     await at(page, id, u);
+    await page.waitForFunction((c) => window.gaiaFilm.info().full.includes(c), id, { timeout: 6000 }).then(() => page.waitForTimeout(500), () => bad.push(`${id}: still the light copy`));
     const f = (await info(page)).mix;
     if (f > 0.001 && f < 0.999) bad.push(`${id} ${u}: at rest between two frames`);
     for (const b of await overlaps(page)) bad.push(`${id} ${u}: ${b}`);
@@ -171,7 +172,7 @@ async function walk(part, opts) {
 async function fps(part, opts, slow) {
   const { ctx, page, log } = await open(part, opts);
   await skip(page);
-  await page.waitForFunction(() => window.gaiaFilm.info().sharp >= 3, null, { timeout: 20000 }).catch(() => {}); // the first full stages are here
+  await page.waitForFunction(() => window.gaiaFilm.info().sharp >= 3, null, { timeout: 20000 }).catch(() => ok(part, 'full pictures arrive', false)); // measured with these, not with the light copy
   const cdp = await ctx.newCDPSession(page);
   if (slow) await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
   await page.evaluate(() => { window.tasks = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.tasks.push(e.duration))).observe({ entryTypes: ['longtask'] }); });

@@ -27,7 +27,7 @@ const inOut = (k) => 0.5 - Math.cos(Math.PI * k) / 2;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const next = () => new Promise((ok) => requestAnimationFrame(ok));
 
-export function createFilm({ canvas, over, hold, lens, track, stage, onPhase, onClip }) {
+export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }) {
   const html = document.documentElement;
   const touch = window.matchMedia('(pointer: coarse)').matches;
   const phone = Math.min(window.innerWidth, window.innerHeight) < 700;
@@ -158,7 +158,7 @@ export function createFilm({ canvas, over, hold, lens, track, stage, onPhase, on
     set.sharpening = true;
     arrived.length = 0;
     full.clear();
-    loadFull(manifest, set.name, { where: () => Math.max(0, clip), ahead: phone ? 2 : 3, keep: phone ? 3 : 20, alive: () => phase !== 'dead' && player.set === set, onClip: (id, list) => { arrived.push([id, list]); if (phase === 'play') wake(); else exchange(true); } });
+    loadFull(manifest, set.name, { speed: set.speed, where: () => Math.max(0, clip), ahead: phone ? 2 : 3, keep: phone ? 3 : 20, alive: () => phase !== 'dead' && player.set === set, onClip: (id, list) => { arrived.push([id, list]); if (phase === 'play') wake(); else exchange(true); } });
   }
   const arrived = [];
   const full = new Set(); // stages that show full pictures
@@ -240,12 +240,11 @@ export function createFilm({ canvas, over, hold, lens, track, stage, onPhase, on
   function wake() {
     if (raf || phase === 'load' || phase === 'dead') return;
     last = performance.now();
-    lens.classList.remove('is-asleep');
     raf = requestAnimationFrame(step);
   }
   function step(now) {
     raf = 0;
-    if (document.hidden || (phase === 'play' && !seen && !tween && !jumping && Math.abs(goal - pos) < 0.05 && !coast)) { lens.classList.add('is-asleep'); return; }
+    if (document.hidden || (phase === 'play' && !seen && !tween && !jumping && Math.abs(goal - pos) < 0.05 && !coast)) { return; }
     raf = requestAnimationFrame(step);
     // The first tick can be stamped earlier than `last`: time never runs backwards
     const dt = clamp((now - last) / 1000, 0.001, 0.05);
@@ -300,7 +299,7 @@ export function createFilm({ canvas, over, hold, lens, track, stage, onPhase, on
     paintHtml(pos);
     if (arrived.length && !jumping && !tween) exchange(calm > 0.45);
     if (calm === 0) { govern(real); ticks++; tickMs += real; if (real > worst) worst = real; }
-    else if (slow.want !== slow.at && calm > 0.4) { slow.at = slow.want; player.quality(STEPS[slow.at]); lens.classList.toggle('is-plain', slow.at > 0); }
+    else if (slow.want !== slow.at && calm > 0.4) { slow.at = slow.want; player.quality(STEPS[slow.at]); }
   }
 
   /* ---------- Input over the film ---------- */

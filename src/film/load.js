@@ -3,6 +3,7 @@
  * are decoded a little ahead of where they are needed (player.js).
  */
 const base = `${import.meta.env.BASE_URL}film/`;
+const SLOW = 3; // Mbit/s
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export const setFor = (w, h) => (w / h < 0.95 ? 'tall' : 'wide');
 
@@ -80,18 +81,22 @@ export async function loadSet(manifest, name, onProgress = () => {}) {
       }
     }
   };
+  const t0 = performance.now();
   await Promise.all([worker(), worker(), worker(), worker()]);
+  // Measured here: what the browser says about the connection (navigator.connection.downlink) is a guess and often far too low
+  const speed = (total * 8) / 1000 / Math.max(1, performance.now() - t0);
   if (missing > set.clips.length / 2) throw new Error('film not available');
-  return { name, w: set.w, h: set.h, clips: out };
+  return { name, w: set.w, h: set.h, clips: out, speed };
 }
 /**
  * The full pictures, a whole stage at a time: the one on the screen, then what comes next. Stages far away wait until
  * they come near, so nobody downloads what they never look at. The light copy stays on slow or metered connections.
  *   where(): number of the stage on the screen.   onClip(id, frames): frames is null when a stage is let go of again
  */
-export async function loadFull(manifest, name, { where, alive, onClip, ahead, keep }) {
+export async function loadFull(manifest, name, { speed, where, alive, onClip, ahead, keep }) {
   const net = navigator.connection;
-  if (net && (net.saveData || /2g|3g/.test(net.effectiveType || '') || (net.downlink && net.downlink < 3))) return;
+  if (net && (net.saveData || /2g|3g/.test(net.effectiveType || '') )) return;
+  if (speed < SLOW) return;
   const list = manifest.sets[name].clips.filter((c) => c.full);
   const have = new Set();
   const failed = new Map();

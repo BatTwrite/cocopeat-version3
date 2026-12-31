@@ -41,13 +41,10 @@ a { color: inherit; }
 .track { --len: var(--wide); position: relative; height: calc(var(--len) * 1vh + 100vh); height: calc(var(--len) * 1lvh + 100lvh); }
 /* Panning over the film goes through engine.js, which limits its speed; zooming with two fingers stays */
 .stage { touch-action: pinch-zoom; position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; background: var(--cream); contain: layout paint; }
-/* The camera never stands quite still. Moved by the graphics chip alone, no drawing */
-.lens { position: absolute; inset: 0; pointer-events: none; will-change: transform; animation: drift 11s ease-in-out infinite alternate; }
+/* Never zoom or move this layer: it resamples every frame at another size, and the whole picture trembles */
+.lens { position: absolute; inset: 0; pointer-events: none; }
 .lens canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .lens canvas + canvas { will-change: opacity; }
-.lens.is-asleep { animation-play-state: paused; }
-.lens.is-plain, .is-intro .lens { animation: none; }
-@keyframes drift { from { transform: scale(1.001); } to { transform: scale(1.03) translate(-.5%, .4%); } }
 /* Stage dots, in the margin beside the card */
 .dots { position: absolute; z-index: 2; right: calc((var(--pad) - 24px) / 2); top: 50%; display: grid; transform: translateY(-50%); }
 .dots button { display: grid; place-items: center; width: 24px; height: 26px; padding: 0; border: 0; background: none; }

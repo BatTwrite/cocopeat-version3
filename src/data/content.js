@@ -14,9 +14,9 @@ export const TBC = 'To be confirmed';
  *   steps where in the clip (0..1) each step of `rail` begins to be seen. Has to match the pictures (render/shots.js)
  */
 export const PACE = {
-  // Scroll length of a stage in % of the screen height. A swipe travels less than a wheel, so phones get more
+  // Scroll length of a stage in % of the screen height.
   wide: { stage: 210, hero: 180, product: 190 },
-  tall: { stage: 220, hero: 200, product: 200 },
+  tall: { stage: 196, hero: 185, product: 190 },
   // ENTER up to 0.25, HOLD up to 0.65, EXIT after that. The scene reaches its reading pause at 0.25 and leaves it at 0.65
   scene: [[0, 0], [0.25, 0.34], [0.65, 0.76], [1, 1]],
   card: [0.03, 0.79], // the card comes in, and starts to leave: next to no scrolling without something to read
