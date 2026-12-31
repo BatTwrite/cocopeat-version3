@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en" class="is-loading">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>GAIA'S HAW | 5 kg cocopeat blocks for export, Nilakottai, India</title>
+    <meta name="description" content="Compressed 5 kg cocopeat blocks from Nilakottai, Tamil Nadu. 40 ft HC container, 24 pallets, 4,800 blocks. Request a paid sample, then start with one container." />
+    <meta name="theme-color" content="#F1F3E0" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GAIA'S HAW" />
+    <meta property="og:title" content="GAIA'S HAW: from block to bloom" />
+    <meta property="og:description" content="Follow one 5 kg cocopeat block from the coconut grove to the open sea. Minimum order: one container." />
+    <!-- TODO(client): put the full address of the live site in front, e.g. https://example.com/og.jpg -->
+    <meta property="og:image" content="./og.jpg" />
+    <meta property="og:image:alt" content="A 5 kg cocopeat block with the GAIA'S HAW label and a seedling beside it" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <!-- The loader is part of the page, so it is there before any script or stylesheet -->
+    <style>
+      html { background: #F1F3E0; }
+      html.is-loading, html.is-loading body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+      #loader { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: #F1F3E0; color: #2D1309; touch-action: none; font: 500 16px/24px 'Figtree Variable', system-ui, sans-serif; transition: opacity .55s ease-out, visibility 0s .55s; }
+      #loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+      .ld { width: min(340px, 100%); text-align: center; }
+      .ld__mark { display: block; width: 92px; height: 92px; margin: 0 auto 18px; }
+      .ld__leaf { transform-origin: 46px 50px; animation: ld-sway 3.4s ease-in-out infinite alternate; }
+      @keyframes ld-sway { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
+      .ld__name { margin: 0; font: 400 46px/1 Anton, 'Arial Narrow', Impact, sans-serif; letter-spacing: .01em; }
+      .ld__tag { margin: 8px 0 28px; }
+      .ld__bar { height: 4px; border-radius: 9px; background: #CCBEA8; overflow: hidden; }
+      .ld__bar i { display: block; height: 100%; background: #7A4A29; transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s ease-out; }
+      .ld__row { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 15px; }
+      .ld__row b { font-weight: 700; font-variant-numeric: tabular-nums; }
+      .ld__help { min-height: 132px; padding-top: 18px; font-size: 15px; }
+      .ld__help p { margin: 0 0 12px; }
+      .ld__help button { min-height: 46px; margin: 0 4px 8px; padding: 0 20px; border-radius: 999px; border: 1px solid #7A4A29; background: none; color: #2D1309; font: inherit; font-weight: 700; cursor: pointer; }
+      .ld__help .ld__retry { background: #7A4A29; color: #F1F3E0; }
+      .ld__help button:focus-visible { outline: 3px solid #7A4A29; outline-offset: 3px; }
+      [hidden] { display: none !important; }
+      @media (prefers-reduced-motion: reduce) { .ld__leaf { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="loader">
+      <div class="ld">
+        <svg class="ld__mark" viewBox="0 0 92 92" aria-hidden="true">
+          <g class="ld__leaf"><path d="M46 52V34" stroke="#4d6b34" stroke-width="3" stroke-linecap="round" /><path d="M46 37C45 21 34 13 18 13c1 16 11 25 28 24Z" fill="#6f8f45" /><path d="M46 33C47 19 56 10 73 9c0 16-10 25-27 24Z" fill="#86a857" /></g>
+          <path d="M10 54 27 46h55L67 54Z" fill="#996A4A" /><path d="m67 54 15-8v28l-15 9Z" fill="#4f2d18" /><path d="M10 54h57v29H10Z" fill="#7A4A29" />
+          <path d="M10 62h57M10 69h57M10 76h57" stroke="#5c3519" stroke-width="1.6" /><path d="M15 58h7M29 59h10M48 57h6M58 60h5M14 66h8M33 65h5M44 67h11M20 73h9M38 72h7M54 73h8M15 80h6M28 79h9M46 80h7" stroke="#CCBEA8" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round" />
+        </svg>
+        <p class="ld__name">GAIA'S HAW</p>
+        <p class="ld__tag">Save nature</p>
+        <div class="ld__bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <div class="ld__row"><span class="ld__step">Starting</span><b class="ld__pc">0%</b></div>
+        <div class="ld__help" role="status">
+          <div class="ld__more" hidden><p></p><button type="button" class="ld__retry">Retry</button><button type="button" class="ld__lite">Reduced quality</button></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      /* Shows finished work only: the bar stands still when the download does, and never runs by itself. */
+      (function () {
+        var el = document.getElementById('loader'), $ = function (s) { return el.querySelector(s); };
+        var more = $('.ld__more'), shown = 0, over = false, retry = null, lite = null, stall = 0;
+        function help(text) { more.querySelector('p').textContent = text; more.hidden = false; }
+        function watch(ms) { clearTimeout(stall); stall = setTimeout(function () { if (!over) help('This is taking a while on your connection.'); }, ms); }
+        watch(15000);
+        window.gaiaLoader = {
+          progress: function (k, words) {
+            if (over) return;
+            k = Math.min(1, k);
+            if (k > shown + 0.0005) { shown = k; watch(9000); if (!more.dataset.failed) more.hidden = k < 0.75 && performance.now() > 20000 ? false : true; }
+            var pc = Math.floor(shown * 100);
+            $('.ld__bar i').style.transform = 'scaleX(' + shown + ')';
+            $('.ld__pc').textContent = pc + '%';
+            $('.ld__bar').setAttribute('aria-valuenow', pc);
+            if (words) $('.ld__step').textContent = words;
+          },
+          fail: function () { if (over) return; clearTimeout(stall); more.dataset.failed = 1; $('.ld__step').textContent = 'Loading stopped'; help('The film could not be loaded. Check your connection.'); },
+          on: function (r, l) { retry = r; lite = l; },
+          finish: function () { if (over) return; over = true; clearTimeout(stall); document.documentElement.classList.remove('is-loading'); el.classList.add('is-done'); setTimeout(function () { el.remove(); }, 700); }
+        };
+        $('.ld__retry').onclick = function () { location.reload(); };
+        $('.ld__lite').onclick = function () { if (lite) lite(); else location.search = '?lite'; };
+        // The page's own script did not arrive: say so instead of waiting for ever
+        window.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') window.gaiaLoader.fail(); }, true);
+      })();
+    </script>
+    <div id="root"></div>
+    <noscript>
+      <style>#loader { display: none; } html.is-loading, html.is-loading body { overflow: auto; }</style>
+      <main style="max-width:60ch;margin:auto;padding:40px 20px;font:17px/1.6 system-ui,sans-serif;color:#2D1309">
+        <h1>GAIA'S HAW: 5 kg cocopeat compressed blocks</h1>
+        <p>Coconut pith, washed, dried, sieved and pressed in Nilakottai, Tamil Nadu, India.</p>
+        <p>Pallet: 200 blocks, about 1 ton. Container: 40 ft HC, 24 pallets, 4,800 blocks. Minimum order: 1 container. Paid sample available.</p>
+        <p>The enquiry form needs JavaScript.</p>
+      </main>
+    </noscript>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

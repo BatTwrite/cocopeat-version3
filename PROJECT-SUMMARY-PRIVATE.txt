@@ -1,0 +1,183 @@
+GAIA'S HAW - COCOPEAT EXPORT WEBSITE
+PRIVATE COPY - do not send to the client
+Project summary                                       31 December 2026
+======================================================================
+
+
+1. IN SHORT
+----------------------------------------------------------------------
+We built a website that tells the story of one cocopeat block, from
+the coconut grove to a ship at sea. The story moves as the visitor
+scrolls, like a film, and ends at an enquiry form.
+
+  Status:  Built and working on our test computer.
+           Not ready to launch yet: see section 6.
+  Time:    About 2 hours 20 minutes of work, on one day.
+
+
+2. WHAT WE STARTED WITH
+----------------------------------------------------------------------
+The goal was a premium "scroll film" website for cocopeat export:
+  - a short opening with a 3D mascot
+  - the full process shown step by step
+  - easy-to-read information cards
+  - an enquiry form for buyers
+  - good on both computers and phones
+
+The factory, yard, road, port and sea scenes were taken from the
+earlier version 2 film. The mascot, palm grove and product scenes
+were made new.
+
+
+3. WHAT WE BUILT
+----------------------------------------------------------------------
+The visitor sees these parts in order:
+
+   1. Opening    Mascot intro, which can be skipped
+   2. Start      "From block to bloom"
+   3. Origin     The coconut grove
+   4. Pour       Loose pith fills the hopper
+   5. Press      The pith becomes one 5 kg block
+   6. Pack       Blocks are packed
+   7. Load       The container is loaded
+   8. Lift       The container is lifted on to a truck
+   9. Road       The truck travels to the port
+  10. Port       The container arrives at the port
+  11. Sea        The ship sails
+  12. Product    The finished block and its details
+  13. Enquiry    Form for buyers, then the footer
+
+Also included:
+  - Previous and Next buttons, and dots to jump to any stage
+  - separate picture sets for computers and phones
+  - a simple version for people who switch off animations
+  - a Retry button and a lighter version if loading fails
+  - no sound anywhere on the site
+
+The film is computer-made 3D, not real camera footage. Real video can
+replace any scene later without rebuilding the website.
+
+
+4. PROBLEMS WE FACED AND HOW WE FIXED THEM
+----------------------------------------------------------------------
+PROBLEM 1: The film was too big to download
+  Before:  About 47 MB on computers and 19 MB on phones.
+  Fix:     Smaller, more compressed pictures.
+  Now:     19.8 MB on computers and 7.9 MB on phones.
+  Note:    Pictures are a little softer, mostly on phones.
+
+PROBLEM 2: Scrolling was not smooth
+  Cause:   Too few new pictures while scrolling, and the film kept
+           moving for up to 1 second after the visitor stopped.
+  Fix:     We rebuilt how pictures are prepared and shown.
+  Now:     The picture changes about 67 times a second in slow
+           scrolling. It was 10 at first.
+
+PROBLEM 3: Stages went past too fast to read
+  Cause:   While fixing problem 2 we made the film shorter, so each
+           stage passed too quickly.
+  Fix:     Each stage is longer, and its card stays still while the
+           scene keeps moving gently.
+  Now:     Each card can be read for about 2 seconds at normal
+           scrolling speed, and about 3 seconds when scrolling slowly.
+           One wheel step or one swipe cannot skip a whole stage.
+
+PROBLEM 4: Smaller faults found while testing
+  - The first swipe after the intro could be ignored.     Fixed.
+  - Turning the phone lost the visitor's place.           Fixed.
+  - Some text was cut off on small phones.                Fixed.
+  - Big words were hard to read over busy scenes.         Fixed, they
+    now sit on a brown ribbon.
+
+
+5. TIME TAKEN  (31 December 2026)
+----------------------------------------------------------------------
+  Building the website                  1:23 pm - 2:00 pm    37 min
+  Making the film smaller               2:18 pm - 2:37 pm    19 min
+  Fixing the scrolling lag              2:44 pm - 3:19 pm    35 min
+  Slower pacing, reading time, tests    3:29 pm - 4:15 pm    47 min
+                                                            -------
+  Total working time                              about 2 h 20 min
+
+  From first start to last test, breaks included: about 2 h 55 min.
+  Work on the earlier versions 1 and 2 is not included.
+
+
+6. STILL TO DO BEFORE LAUNCH
+----------------------------------------------------------------------
+To check or fix (website team):
+  [ ] Browser crash. The page closed unexpectedly 6 times during our
+      tests. We have not found the cause. It did not happen again in
+      the last 8 repeat tests, but it is not confirmed as fixed.
+  [ ] Test on real phones. So far phones were only simulated on a
+      computer.
+  [ ] Connect the enquiry form. It does not send anything yet. It
+      only prepares a summary that the buyer can copy.
+  [ ] Add the final website address, so that the preview picture
+      shows when the link is shared.
+
+Needed from GAIA'S HAW:
+  [ ] Lab values for moisture, EC and sieve size. The site shows
+      "To be confirmed" until we have them.
+  [ ] Proof for these claims: 5:1 compression, expands to 70-75
+      litres, and "70+ litres of life".
+  [ ] Container weight check. 4,800 blocks x 5 kg = 24 tonnes, before
+      packing and pallets. Please confirm this with the shipping line
+      and the road limits.
+  [ ] Social media links for the footer icons.
+  [ ] Where enquiries should be sent, for example an email address.
+
+
+7. TEST RESULTS
+----------------------------------------------------------------------
+Tested in the Edge browser on one computer, with simulated phones.
+
+  Buttons, form and page functions      Passed
+  7 screen sizes, small phone to
+  large monitor                         Passed, nothing overlaps
+  Flicker between stages                None found
+  Card reading time                     Passed
+  Smoothness, computer                  142-144 frames per second
+  Smoothness, simulated slow phone      Mostly 113-144, lowest 55
+  Browser crash                         OPEN, see section 6
+
+For comparison, 60 frames per second already looks smooth.
+
+
+8. AI TOKENS USED  (private)
+----------------------------------------------------------------------
+Counted from the session logs on this computer. Close estimates, up
+to the afternoon of 31 December 2026. $1 = about Rs 93.
+
+                                 Tokens          Value at API prices
+  Version 3 (this site)          20.4 million    $15    Rs 1,400
+  Version 2 (scenes reused)      60.8 million    $50    Rs 4,700
+  Version 1                      57.5 million    $34    Rs 3,200
+                                 -------------   -------------------
+  Total                          138.8 million   $100   Rs 9,300
+
+On a monthly Claude plan, this normally comes out of the plan's
+usage. It is not a separate bill.
+
+
+9. WHAT TO CHARGE  (private)
+----------------------------------------------------------------------
+  Lowest price to accept                          Rs 75,000
+  RECOMMENDED QUOTE                               Rs 1,25,000
+  With real video, hosting and support            Rs 2,00,000 or more
+  Monthly maintenance                             Rs 3,000 - 10,000
+
+These are suggestions, based on Indian price guides from 2026. No
+published price was found for a 3D scroll film like this one.
+
+Before quoting:
+  - Charge for the finished result, not for tokens or hours.
+  - The price assumes that section 6 is finished first: the crash, the
+    enquiry form and the real phone test.
+  - Split the payment, for example:
+        50% now             Rs 62,500
+        30% on approval     Rs 37,500
+        20% at launch       Rs 25,000
+  - If the client asks about hours or AI use, tell the truth.
+
+======================================================================
