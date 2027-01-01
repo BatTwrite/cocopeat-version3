@@ -37,7 +37,9 @@ export function createPlayer(canvas, over, hold, { phone }) {
   let lo = 0; // range that holds decoded frames
   let hi = -1;
   let soft = new Uint8Array(0); // 1: may be blended with the frame after it
+  let cut = new Uint8Array(0); // 1: last frame of a clip. It always fades into the next one, however different
   let top = -1; // frame on `over`
+  let topBig = false;
   let topMix = 0;
   let drawn = -1;
   let drawnBig = false;
@@ -67,6 +69,8 @@ export function createPlayer(canvas, over, hold, { phone }) {
     total = blobs.length;
     soft = new Uint8Array(total);
     for (const c of set.clips) if (c.frames && c.soft) for (let k = 0; k < c.soft.length; k++) soft[starts[c.id].at + k] = +c.soft[k];
+    cut = new Uint8Array(total);
+    for (const c of set.clips.slice(0, -1)) cut[starts[c.id].at + c.count - 1] = 1;
     top = -1;
     big = new Array(total).fill(null);
     small = new Array(total).fill(null);
@@ -175,13 +179,16 @@ export function createPlayer(canvas, over, hold, { phone }) {
     seek(p, speed = 0) {
       let i = Math.floor(p);
       const part = p - i;
-      const blend = speed < 45 && soft[i] === 1 && state[i + 1] === 2 && state[i] === 2;
+      const sharp = state[i + 1] === 2 && state[i] === 2;
+      const blend = cut[i] === 1 ? !!((big[i] || small[i]) && (big[i + 1] || small[i + 1])) : speed < 45 && soft[i] === 1 && sharp;
       if (!blend && part >= 0.5) i++;
       this.base(i, speed);
       if (!blend) { fade(0); return; }
-      if (top !== i + 1) {
-        const f = big[i + 1].width / set.w;
-        g2.drawImage(big[i + 1], sx * f, sy * f, sw * f, sh * f, 0, 0, over.width, over.height);
+      if (top !== i + 1 || (!topBig && big[i + 1])) {
+        const b = big[i + 1] || small[i + 1];
+        const f = b.width / set.w;
+        topBig = b === big[i + 1];
+        g2.drawImage(b, sx * f, sy * f, sw * f, sh * f, 0, 0, over.width, over.height);
         top = i + 1;
       }
       fade(part);

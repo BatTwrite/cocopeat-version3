@@ -43,8 +43,8 @@ for (let r = 1; r <= +rounds; r++) {
   page.on('crash', () => { crashed = now; });
   try {
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
-    await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'intro', null, { timeout: 30000 });
-    now = 'start'; await page.evaluate(() => document.querySelector('.skipintro')?.click());
+    await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'play', null, { timeout: 30000 });
+    now = 'start'; 
     await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play'); await wait(1000);
     now = 'scroll';
     await page.evaluate(() => new Promise((ok) => { const F = window.gaiaFilm.info(); const len = F.marks.at(-1) * F.unit; let t0 = 0; const f = (t) => { t0 ||= t; const k = (t - t0) / 6000; scrollTo(0, F.top + len * (k < 1 ? k : Math.max(0, 2 - k))); k < 2 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); }));

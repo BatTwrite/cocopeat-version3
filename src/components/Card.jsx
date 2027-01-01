@@ -1,4 +1,4 @@
-import { PACE, TBC, clips } from '../data/content.js';
+import { TBC, spots } from '../data/content.js';
 
 export const Chips = ({ chips }) => (
   <dl className="chips">
@@ -16,12 +16,13 @@ export const Rail = ({ steps, label }) => (
   </ol>
 );
 
-/** One stage of the film: a wide card opposite the subject. */
-export default function Card({ clip, index, goTo }) {
-  const before = clips[index - 1];
-  const after = clips[index + 1];
+/** A wide glass card opposite the subject. `clip` is one entry of `cards` in content.js. */
+export default function Card({ clip, goTo }) {
+  const at = spots.findIndex((s) => s.id === clip.id);
+  const before = spots[at - 1];
+  const after = spots[at + 1];
   return (
-    <article className={`card card--${clip.side}`} data-clip={clip.id} data-in={PACE.card[0]} data-out={PACE.card[1]} aria-labelledby={`t-${clip.id}`}>
+    <article className={`card glass card--${clip.side}`} data-clip={clip.clip} data-card={clip.id} data-in={clip.in} data-out={clip.out} aria-labelledby={`t-${clip.id}`}>
       <Rail steps={clip.rail} label={clip.nav} />
       <div className="card__body">
         <h2 id={`t-${clip.id}`} className="card__title" style={{ '--n': Math.max(...clip.title.map((l) => l.length)) }}>{clip.title.map((l) => <span key={l}>{l} </span>)}</h2>

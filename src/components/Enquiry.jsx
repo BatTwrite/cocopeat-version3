@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { BRAND, enquiry } from '../data/content.js';
-import { CONTACT_EMAIL, PRIVACY, SOON, WHATSAPP_NUMBER } from '../config.js';
+import { CAN_SEND, CONTACT_EMAIL, PRIVACY, SOON, WHATSAPP_NUMBER } from '../config.js';
+import { sendEnquiry } from '../send.js';
 import Passport from './Passport.jsx';
 
 const FIELDS = [
@@ -15,14 +16,16 @@ const check = (v) => ({
 });
 
 /*
- * There is no backend: the form checks the entries and turns them into text. The visitor sends it by email or
- * WhatsApp, prefilled, to the contacts in src/config.js, or copies it.
+ * The form checks the entries and turns them into text. The visitor reads it and sends it: through EmailJS, or by
+ * their own email or WhatsApp, prefilled, to the contacts in src/config.js. They can also copy it.
  */
 export default function Enquiry() {
   const form = useRef(null);
   const [errors, setErrors] = useState({});
   const [summary, setSummary] = useState(null);
   const [copied, setCopied] = useState('');
+  const [sent, setSent] = useState(''); // '' | busy | done | failed
+  const values = useRef({});
   const [notes, setNotes] = useState('');
 
   const [step, setStep] = useState(enquiry.steps[0]);
@@ -49,10 +52,19 @@ export default function Enquiry() {
       return;
     }
     setCopied('');
+    setSent('');
+    values.current = v;
     setSummary(FIELDS.filter(([k]) => v[k]).map(([k, label]) => [label, v[k]]));
     requestAnimationFrame(() => document.getElementById('summary')?.focus());
   };
   const text = summary && [`Enquiry to ${BRAND}: 5 kg cocopeat compressed block`, '', ...summary.map(([k, v]) => (v.includes('\n') ? `${k}:\n${v}` : `${k}: ${v}`))].join('\n');
+  const send = async () => {
+    setSent('busy');
+    try {
+      await sendEnquiry(values.current, text, `Enquiry to ${BRAND}: cocopeat blocks`);
+      setSent('done');
+    } catch { setSent('failed'); }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -94,21 +106,21 @@ export default function Enquiry() {
             {picked.length > 0 && <p>Added to your notes.</p>}
           </div>
         </div>
-        <form ref={form} className="form" onSubmit={prepare} noValidate>
-          {field('company', 'Company', { autoComplete: 'organization' }, true)}
-          {field('country', 'Country', { autoComplete: 'country-name' }, true)}
-          {field('name', 'Your name', { autoComplete: 'name' })}
-          {field('email', 'Email', { type: 'email', autoComplete: 'email', inputMode: 'email' }, true)}
+        <form ref={form} className="form glass" onSubmit={prepare} noValidate>
+          {field('company', 'Company', { autoComplete: 'organization', placeholder: 'Your company' }, true)}
+          {field('country', 'Country', { autoComplete: 'country-name', placeholder: 'Your country' }, true)}
+          {field('name', 'Your name', { autoComplete: 'name', placeholder: 'First and last name' })}
+          {field('email', 'Email', { type: 'email', autoComplete: 'email', inputMode: 'email', placeholder: 'name@company.com' }, true)}
           <div className="field">
             <label htmlFor="f-step">First step</label>
             <select id="f-step" name="step" value={step} onChange={(e) => setStep(e.target.value)}>{enquiry.steps.map((s) => <option key={s}>{s}</option>)}</select>
           </div>
-          {field('containers', 'Containers (40 ft HC)', { inputMode: 'numeric', defaultValue: '1' })}
-          {field('need', 'Growing need')}
-          {field('port', 'Port of discharge')}
+          {field('containers', 'Containers (40 ft HC)', { inputMode: 'numeric', defaultValue: '1', placeholder: 'Number of containers' })}
+          {field('need', 'Growing need', { placeholder: 'What you want to grow' })}
+          {field('port', 'Port of discharge', { placeholder: 'Port nearest to you' })}
           <div className="field field--wide">
             <label htmlFor="f-notes">Notes and questions</label>
-            <textarea id="f-notes" name="notes" rows="5" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea id="f-notes" name="notes" rows="5" placeholder="Anything we should know" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <div className="field--wide form__go">
             <button className="btn btn--solid btn--big">Prepare enquiry</button>
@@ -120,16 +132,16 @@ export default function Enquiry() {
               <h3>Your enquiry</h3>
               <pre id="summary-text">{text}</pre>
               <div className="summary__go">
+                <button type="button" className="btn btn--solid" onClick={send} disabled={!CAN_SEND || sent === 'busy' || sent === 'done'} aria-describedby={CAN_SEND ? undefined : 'soon'}>{sent === 'busy' ? 'Sending' : sent === 'done' ? 'Sent' : 'Send enquiry'}</button>
                 {CONTACT_EMAIL
-                  ? <a className="btn btn--solid" href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Enquiry to ${BRAND}: cocopeat blocks`)}&body=${encodeURIComponent(text.replace(/\n/g, '\r\n'))}`}>Send by email</a>
-                  : <button type="button" className="btn btn--solid" disabled aria-describedby="soon">Send by email</button>}
+                  && <a className="btn btn--solid" href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Enquiry to ${BRAND}: cocopeat blocks`)}&body=${encodeURIComponent(text.replace(/\n/g, '\r\n'))}`}>Send by email</a>}
                 {WHATSAPP_NUMBER
-                  ? <a className="btn btn--solid" href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
-                  : <button type="button" className="btn btn--solid" disabled aria-describedby="soon">Send on WhatsApp</button>}
+                  && <a className="btn btn--solid" href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>}
                 <button type="button" className="btn btn--line" onClick={copy}>Copy enquiry</button>
               </div>
-              {(!CONTACT_EMAIL || !WHATSAPP_NUMBER) && <p id="soon" className="summary__soon">{CONTACT_EMAIL || WHATSAPP_NUMBER ? 'The other way to send is coming soon.' : `${SOON}. Until then you can copy your enquiry.`}</p>}
-              <p role="status">{copied}</p>
+              {!CAN_SEND && <p id="soon" className="summary__soon">{CONTACT_EMAIL || WHATSAPP_NUMBER ? 'Sending from this page is coming soon.' : `${SOON}. Until then you can copy your enquiry.`}</p>}
+              <p role="status" className="summary__sent">{sent === 'done' ? 'Your enquiry has been sent. Thank you.' : sent === 'failed' ? 'Your enquiry was not sent. Check your connection and try again, or copy it.' : ''}</p>
+              <p role="status" className="summary__copied">{copied}</p>
             </div>
           )}
         </form>

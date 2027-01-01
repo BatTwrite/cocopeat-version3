@@ -24,7 +24,7 @@ export default function Footer({ goTo }) {
           </p>
           <nav aria-label="Footer">
             <button type="button" onClick={() => goTo('hero')}>Back to start</button>
-            <button type="button" onClick={() => goTo('origin')}>Our process</button>
+            <button type="button" onClick={() => goTo('press')}>Our process</button>
             <button type="button" onClick={() => goTo('product')}>Product</button>
           </nav>
         </div>

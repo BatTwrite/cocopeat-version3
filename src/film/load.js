@@ -2,7 +2,7 @@
  * Fetches the film. Everything is downloaded behind the loader and kept compressed in memory; pictures
  * are decoded a little ahead of where they are needed (player.js).
  */
-const base = `${import.meta.env.BASE_URL}film/`;
+const base = `${import.meta.env.BASE_URL}frames/`;
 const SLOW = 3; // Mbit/s
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export const setFor = (w, h) => (w / h < 0.95 ? 'tall' : 'wide');
@@ -69,13 +69,13 @@ export async function loadSet(manifest, name, onProgress = () => {}) {
       const i = next++;
       const c = set.clips[i];
       try {
-        const all = await fetchBlob(`${base}${name}/${c.file}`, bytes);
+        const all = await fetchBlob(`${base}${c.file}`, bytes);
         if (all.size !== c.bytes) throw new Error(`${c.id}: incomplete`);
         let at = 0;
         out[i] = { id: c.id, count: c.sizes.length, soft: c.soft, frames: c.sizes.map((s) => all.slice(at, (at += s), 'image/webp')) };
       } catch {
         missing++;
-        const still = await fetchBlob(`${base}${name}/still-${c.id}.webp`, () => {}, { tries: 2 }).catch(() => null);
+        const still = await fetchBlob(posterUrl(name, c.id), () => {}, { tries: 2 }).catch(() => null);
         out[i] = { id: c.id, count: c.sizes.length, frames: null, still };
         bytes(c.bytes);
       }
@@ -95,7 +95,7 @@ export async function loadSet(manifest, name, onProgress = () => {}) {
  */
 export async function loadFull(manifest, name, { speed, where, alive, onClip, ahead, keep }) {
   const net = navigator.connection;
-  if (net && (net.saveData || /2g|3g/.test(net.effectiveType || '') )) return;
+  if (net?.saveData) return; // effectiveType is a guess that says 3g on fast lines too: the measured speed decides
   if (speed < SLOW) return;
   const list = manifest.sets[name].clips.filter((c) => c.full);
   const have = new Set();
@@ -105,7 +105,7 @@ export async function loadFull(manifest, name, { speed, where, alive, onClip, ah
     const c = [at, ...Array.from({ length: ahead }, (_, k) => at + k + 1), at - 1].map((i) => list[i]).find((q) => q && !have.has(q) && (failed.get(q) || 0) < 2);
     if (!c) { await wait(250); continue; }
     try {
-      const all = await fetchBlob(`${base}${name}/${c.full.file}`, () => {}, { tries: 1 });
+      const all = await fetchBlob(`${base}${c.full.file}`, () => {}, { tries: 1 });
       if (all.size !== c.full.bytes) throw new Error(`${c.id}: incomplete`);
       if (!alive()) return;
       let from = 0;
@@ -115,4 +115,7 @@ export async function loadFull(manifest, name, { speed, where, alive, onClip, ah
     } catch { failed.set(c, (failed.get(c) || 0) + 1); await wait(1000); /* the film goes on with the light copy */ }
   }
 }
-export const stillUrl = (name, id) => `${base}${name}/still-${id}.webp`;
+const POSTER = { machine: 'press', package: 'pack', container: 'load', export: 'port', ship: 'sea' };
+const posterUrl = (name, clip) => stillUrl(name, clip, POSTER[clip] || clip);
+/** One picture for every card: for reduced motion, and for a clip that cannot be loaded. */
+export const stillUrl = (name, clip, card) => `${base}${clip}/poster-${card}-${name}.webp`;

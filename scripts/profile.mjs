@@ -64,7 +64,7 @@ function bench() {
     return { rows: out, canvas: `${document.querySelector('canvas').width}x${document.querySelector('canvas').height}`, dpr: devicePixelRatio, decode: i.decodeMs / i.decoded, ua: navigator.userAgent.match(/(Firefox|Edg)\/\d+/)?.[0], hz: 0 };
   };
   window.startLive = (name) => { window.live = measure(name, () => new Promise((ok) => { window.stopLive = ok; })); };
-  window.whenReady = async () => { for (;;) { const p = window.gaiaFilm?.info?.().phase; if (p === 'intro') document.querySelector('.skipintro')?.click(); if (p === 'play') break; await sleep(40); } await sleep(900); };
+  window.whenReady = async () => { for (;;) { const p = window.gaiaFilm?.info?.().phase; if (p === 'play') break; await sleep(40); } await sleep(900); };
 }
 /** Ends only the test browser, known by its own profile folder. */
 const stopFirefox = (profile) => spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | Where-Object CommandLine -like '*${path.basename(profile)}*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`]);

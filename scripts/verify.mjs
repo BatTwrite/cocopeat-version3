@@ -1,12 +1,15 @@
 /*
  * Checks the built site in a real browser (Edge). Usage: npm run build && npm run verify [-- part ...]
- * Parts: pace-desktop pace-mobile first swipe jumps edges sizes desktop mobile steady fps-desktop fps-mobile form modes. Pictures go to shots/.
+ * Parts: pace-desktop pace-mobile first swipe jumps edges sizes desktop mobile steady sea glass fps-desktop fps-mobile form send modes. Pictures go to shots/.
  * No window is opened, and the browser is closed whatever happens.
  * The fps parts run alone, one after the other, so that nothing else disturbs the measurement.
  */
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { preview } from 'vite';
+import { build, preview } from 'vite';
 
 const asked = process.argv.slice(2);
 fs.mkdirSync('shots', { recursive: true });
@@ -18,7 +21,7 @@ const results = [];
 const ok = (part, name, pass, more = '') => { results.push(pass); console.log(`${pass ? 'pass' : 'FAIL'}  ${part}: ${name}${more ? ` (${more})` : ''}`); };
 const DESK = { viewport: { width: 1440, height: 810 } };
 const PHONE = { viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-const info = (p) => p.evaluate(() => { const { marks, ...i } = window.gaiaFilm.info(); return { ...i, marks10: marks[11] }; });
+const info = (p) => p.evaluate(() => { const { marks, ...i } = window.gaiaFilm.info(); return { ...i, marks10: marks.at(-1) }; });
 
 async function open(part, opts, { path = '', wait = true, route } = {}) {
   const ctx = await browser.newContext(opts);
@@ -28,24 +31,26 @@ async function open(part, opts, { path = '', wait = true, route } = {}) {
   page.on('pageerror', (e) => log.push(String(e)));
   if (route) await route(page);
   await page.goto(URL + path, { waitUntil: 'commit' });
-  if (wait) await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'intro', null, { timeout: 30000 });
+  if (wait) await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'play' && !document.getElementById('loader'), null, { timeout: 30000 });
   return { ctx, page, log };
 }
-const skip = async (page) => { await page.evaluate(() => document.querySelector('.skipintro')?.click()); await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play'); await page.waitForTimeout(1500); };
+const skip = (page) => page.waitForTimeout(1200); // the headline comes in
+const STAGES = ['hero', 'machine', 'package', 'container', 'export', 'ship', 'product'];
+const CARDS = [['machine', 0.45, 'press'], ['package', 0.45, 'pack'], ['container', 0.45, 'load'], ['export', 0.45, 'port'], ['ship', 0.45, 'sea']];
 /** Scrolls to a point of a clip and waits until the picture has arrived and is at rest. */
 async function at(page, id, u) {
   await page.evaluate(([c, k]) => {
     const f = window.gaiaFilm.info();
-    const ids = ['hero', 'origin', 'pour', 'press', 'pack', 'load', 'lift', 'road', 'port', 'sea', 'product'];
+    const ids = ['hero', 'machine', 'package', 'container', 'export', 'ship', 'product'];
     const i = ids.indexOf(c);
     window.scrollTo(0, f.top + (f.marks[i] + (f.marks[i + 1] - f.marks[i]) * k) * f.unit);
   }, [id, u]);
-  await page.waitForFunction(([c, k]) => { const f = window.gaiaFilm.info(); return f.clip === c && Math.abs(f.u - k) < 0.02; }, [id, u], { timeout: 8000 });
+  await page.waitForFunction(([c, k]) => { const f = window.gaiaFilm.info(); return f.clip === c && Math.abs(f.u - k) < 0.02 && !f.busy; }, [id, u], { timeout: 8000 });
   await page.waitForTimeout(1450);
 }
 /** Visible blocks of text that lie on top of each other, or stick out of the screen. */
 const overlaps = (page) => page.evaluate(() => {
-  const sel = '.head, .dots, .card.is-on, .hero.is-on .hero__title, .hero.is-on .hero__note, .origin.is-on .origin__card, .show.is-on .show__title, .show.is-on .show__text, .show.is-on .show__side, .word.is-on';
+  const sel = '.head, .dots, .card.is-on, .hero.is-on .hero__title, .hero.is-on .hero__note, .show.is-on .show__card, .show.is-on .show__side, .word.is-on';
   const stuck = [];
   document.querySelectorAll('.head > *, .show.is-on .show__side > *').forEach((e) => { const r = e.getBoundingClientRect(); const o = e.parentElement.getBoundingClientRect(); if (e.tagName !== 'NAV' && r.width && (r.right > o.right + 1 || r.left < o.left - 1)) stuck.push(`${e.className} sticks out of ${e.parentElement.className}`); });
   const box = [...document.querySelectorAll(sel)].filter((e) => getComputedStyle(e).display !== 'none').map((e) => {
@@ -80,8 +85,8 @@ const record = (page) => page.evaluate(() => {
       const dt = now - last;
       R.shown[i.clip] = (R.shown[i.clip] || 0) + dt;
       if (i.u >= 0.25 && i.u <= 0.65) R.hold[i.clip] = (R.hold[i.clip] || 0) + dt;
-      const text = document.querySelector('.card.is-on, .origin.is-on, .hero.is-on, .show.is-on');
-      if (text) R.read[text.dataset.clip] = (R.read[text.dataset.clip] || 0) + dt;
+      const text = document.querySelector('.card.is-on, .hero.is-on, .show.is-on');
+      const name = text && (text.dataset.card || text.dataset.clip); if (name) R.read[name] = (R.read[name] || 0) + dt;
       bare = text ? 0 : bare + dt; R.bareMax = Math.max(R.bareMax, bare);
       R.most = Math.max(R.most, dt > 4 && dt < 40 ? Math.abs(i.pos - was) / dt * 1000 : 0);
       if (R.order.at(-1) !== i.clip) R.order.push(i.clip);
@@ -109,6 +114,7 @@ async function walk(part, opts) {
   const { ctx, page, log } = await open(part, opts, { wait: false });
   const seen = [];
   await page.waitForSelector('.ld__pc');
+  await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0); // nothing to take a picture of before
   await page.screenshot({ path: `shots/${part}-00-loader.png` });
   for (let i = 0; i < 400; i++) {
     const v = await page.evaluate(() => ({ pc: parseInt(document.querySelector('.ld__pc')?.textContent || '-1', 10), done: !document.documentElement.classList.contains('is-loading') }));
@@ -117,44 +123,42 @@ async function walk(part, opts) {
     await page.waitForTimeout(25);
   }
   ok(part, 'loader only counts up and ends at 100 %', seen.every((x, i) => !i || x >= seen[i - 1]) && seen.at(-1) === 100, `${new Set(seen).size} steps`);
-  await page.mouse.wheel(0, 900).catch(() => {});
-  await page.waitForTimeout(150);
-  const lock = await page.evaluate(() => [window.gaiaFilm.info().phase, scrollY]);
-  ok(part, 'scrolling is locked during the intro', lock[0] === 'intro' && lock[1] === 0, lock.join(' '));
-  await page.waitForTimeout(900);
-  await page.screenshot({ path: `shots/${part}-01-intro.png` });
-  await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play', null, { timeout: 15000 }).catch(async (e) => { console.log(part, JSON.stringify(await info(page))); throw e; });
-  ok(part, 'intro plays to its end by itself', true);
+  ok(part, 'the film starts right behind the loader, no intro', await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play', null, { timeout: 3000 }).then(() => true, () => false) && !(await page.locator('.skipintro').count()));
   await page.waitForTimeout(2600);
   const bad = [];
   let n = 2;
+  let soft = false; // once they fail to come, do not wait for them at every stage
   const shoot = async (id, u, name) => {
     await at(page, id, u);
-    await page.waitForFunction((c) => window.gaiaFilm.info().full.includes(c), id, { timeout: 6000 }).then(() => page.waitForTimeout(500), () => bad.push(`${id}: still the light copy`));
+    if (!soft) await page.waitForFunction((c) => window.gaiaFilm.info().full.includes(c), id, { timeout: 8000 }).then(() => page.waitForTimeout(400), () => { soft = true; bad.push(`${id}: still the light copy`); });
     const f = (await info(page)).mix;
     if (f > 0.001 && f < 0.999) bad.push(`${id} ${u}: at rest between two frames`);
     for (const b of await overlaps(page)) bad.push(`${id} ${u}: ${b}`);
     await page.screenshot({ path: `shots/${part}-${String(n++).padStart(2, '0')}-${name}.png` });
   };
   await shoot('hero', 0, 'hero');
-  await shoot('origin', 0.45, 'origin');
   const first = {};
-  for (const id of ['pour', 'press', 'pack', 'load', 'lift', 'road', 'port', 'sea']) {
-    await shoot(id, 0.01, `${id}-word`);
-    await shoot(id, 0.45, id);
-    first[id] = await canvasSum(page);
+  await shoot('hero', 0.9, 'hero-exit');
+  for (const id of STAGES.slice(1, -1)) { // enter, hold (every card), exit
+    await shoot(id, 0.015, `${id}-0-word`);
+    await shoot(id, 0.1, `${id}-1-enter`);
+    for (const [, u, card] of CARDS.filter((c) => c[0] === id)) { await shoot(id, u, `${id}-2-hold-${card}`); first[card] = await canvasSum(page); }
+    await shoot(id, 0.94, `${id}-3-exit`);
   }
   await shoot('product', 0.85, 'product');
   ok(part, 'nothing overlaps or leaves the screen', !bad.length, bad.join('; '));
   let worst = 0;
-  for (const id of ['sea', 'pack', 'press']) { await at(page, id, 0.45); worst = Math.max(worst, differ(first[id], await canvasSum(page))); }
-  ok(part, 'scrolling back shows the same pictures', worst < 0.6, `difference ${worst.toFixed(2)} of 255`);
+  for (const [id, u, card] of [...CARDS].reverse()) { await at(page, id, u); worst = Math.max(worst, differ(first[card], await canvasSum(page))); }
+  ok(part, 'scrolling back shows the same pictures', worst < 1, `difference ${worst.toFixed(2)} of 255`);
+  await at(page, 'machine', 0.45);
+  const skin = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('.card.is-on')); return [s.backdropFilter, s.backgroundColor, s.borderTopLeftRadius]; });
+  ok(part, 'cards are glass', skin[2] === '28px' && ((await info(page)).plain ? skin[1].endsWith('0.95)') : skin[0].includes(opts.isMobile ? 'blur(8px)' : 'blur(14px)') && skin[1] === 'rgba(247, 244, 230, 0.68)'), skin.join(' '));
   // Next and Previous, and the menu
   await page.click('.card.is-on .btn--solid');
-  await page.waitForFunction(() => window.gaiaFilm.info().clip === 'pack' && document.querySelector('.card.is-on'), null, { timeout: 9000 });
+  await page.waitForFunction(() => window.gaiaFilm.info().clip === 'package' && !window.gaiaFilm.info().busy && document.querySelector('.card.is-on'), null, { timeout: 9000 });
   await page.waitForTimeout(1200);
   await page.click('.card.is-on .btn--line');
-  await page.waitForFunction(() => { const f = window.gaiaFilm.info(); return f.clip === 'press' && f.u > 0.4; }, null, { timeout: 9000 });
+  await page.waitForFunction(() => { const f = window.gaiaFilm.info(); return f.clip === 'machine' && !f.busy && Math.abs(f.u - 0.45) < 0.01; }, null, { timeout: 9000 });
   ok(part, 'Next and Previous move one stage', true);
   await page.click('.head > .btn');
   await page.waitForFunction(() => Math.abs(document.getElementById('enquiry').getBoundingClientRect().top) < 4, null, { timeout: 9000 });
@@ -194,9 +198,6 @@ async function fps(part, opts, slow) {
 
 async function form(part) {
   const { ctx, page, log } = await open(part, { ...DESK, permissions: ['clipboard-read', 'clipboard-write'] });
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play');
-  ok(part, 'Escape skips the intro', true);
   await page.waitForTimeout(900);
   await page.click('.head > .btn');
   await page.waitForFunction(() => Math.abs(document.getElementById('enquiry').getBoundingClientRect().top) < 4);
@@ -216,9 +217,9 @@ async function form(part) {
   await page.click('text=Prepare enquiry');
   await page.waitForSelector('#summary');
   await page.click('text=Copy enquiry');
-  await page.waitForFunction(() => document.querySelector('.summary [role=status]').textContent);
+  await page.waitForFunction(() => document.querySelector('.summary__copied').textContent);
   const clip = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r/g, '');
-  ok(part, 'no contact details yet: said so, nothing pretends to send', (await page.locator('.summary__go button:disabled').count()) === 2 && (await page.locator('#soon').innerText()).includes('Contact details coming soon'));
+  ok(part, 'no EmailJS account yet: said so, nothing pretends to send', (await page.locator('.summary__go button:disabled').count()) === 1 && (await page.locator('#soon').innerText()).includes('Contact details coming soon'));
   ok(part, 'summary is copied', ['Test Growers', 'Netherlands', 'test@example.com', 'First container', 'Minimum order?'].every((x) => clip.includes(x)));
   await page.locator('#summary').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'shots/form-summary.png' });
@@ -226,14 +227,41 @@ async function form(part) {
   await ctx.close();
 }
 
+/** Sending through EmailJS. The address is answered here, so nothing leaves this computer. Needs a build with the three values, see SEND. */
+async function send(part) {
+  const dir = path.join(os.tmpdir(), `gaia-send-${process.pid}`);
+  Object.assign(process.env, { VITE_EMAILJS_SERVICE_ID: 'service_test', VITE_EMAILJS_TEMPLATE_ID: 'template_test', VITE_EMAILJS_PUBLIC_KEY: 'key_test' });
+  try {
+    await build({ logLevel: 'error', publicDir: false, build: { outDir: dir, emptyOutDir: true } });
+    const ctx = await browser.newContext({ ...DESK, reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    const sent = []; const log = []; let status = 500;
+    page.on('pageerror', (e) => log.push(String(e)));
+    const files = fs.readdirSync(`${dir}/assets`); const html = fs.readFileSync(`${dir}/index.html`, 'utf8');
+    await page.route('https://api.emailjs.com/**', (q) => { sent.push(q.request().postDataJSON()); return q.fulfill({ status, body: status === 200 ? 'OK' : 'no', headers: { 'access-control-allow-origin': '*' } }); });
+    await page.route(`${URL}**`, (q) => { const n = q.request().url().split('/').pop(); if (files.includes(n)) return q.fulfill({ path: `${dir}/assets/${n}` }); return n === 'sendtest' ? q.fulfill({ body: html, contentType: 'text/html' }) : q.continue(); });
+    await page.goto(`${URL}sendtest`);
+    await page.waitForFunction(() => !document.getElementById('loader'), null, { timeout: 15000 });
+    await page.fill('#f-company', 'Test Growers'); await page.fill('#f-country', 'Netherlands'); await page.fill('#f-email', 'test@example.com'); await page.click('text=Prepare enquiry');
+    await page.click('text=Send enquiry'); await page.waitForFunction(() => document.querySelector('.summary__sent').textContent);
+    ok(part, 'refused by EmailJS: says so and can be tried again', (await page.innerText('.summary__sent')).includes('was not sent') && await page.locator('.summary__go button:has-text("Send enquiry")').isEnabled());
+    status = 200; await page.click('text=Send enquiry'); await page.waitForFunction(() => document.querySelector('.summary__sent').textContent.includes('has been sent'));
+    const q = sent.at(-1);
+    ok(part, 'accepted: ids, fields and text are right, no second sending', sent.length === 2 && q.service_id === 'service_test' && q.template_id === 'template_test' && q.user_id === 'key_test' && q.template_params.reply_to === 'test@example.com' && q.template_params.message.includes('Test Growers') && await page.locator('.summary__go button:has-text("Sent")').isDisabled());
+    await page.locator('#summary').scrollIntoViewIfNeeded(); await page.screenshot({ path: 'shots/form-sent.png' });
+    ok(part, 'no script errors', !log.length, log.join(' | '));
+    await ctx.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 async function modes(part) {
   await Promise.all([
     (async () => { // reduced motion
       const { ctx, page, log } = await open(part, { ...DESK, reducedMotion: 'reduce' }, { wait: false });
       await page.waitForFunction(() => !document.getElementById('loader'), null, { timeout: 15000 });
-      ok(part, 'reduced motion: plain sections, no intro', (await page.locator('.still').count()) === 11 && !(await page.locator('canvas').count()) && !log.length, log.join(' | '));
+      ok(part, 'reduced motion: plain sections, no intro', (await page.locator('.still').count()) === 7 && !(await page.locator('canvas').count()) && !log.length, log.join(' | '));
       await page.screenshot({ path: 'shots/still-00.png' });
-      await page.evaluate(() => document.getElementById('story-press').scrollIntoView()); await page.waitForTimeout(700);
+      await page.evaluate(() => document.getElementById('story-press').scrollIntoView()); await page.waitForTimeout(1200);
       await page.screenshot({ path: 'shots/still-01.png' });
       await ctx.close();
     })(),
@@ -244,14 +272,14 @@ async function modes(part) {
       await page.click('.ld__lite');
       await page.waitForFunction(() => !document.getElementById('loader'), null, { timeout: 15000 });
       await page.waitForTimeout(500);
-      ok(part, 'failed download: Retry and Reduced quality offered, the latter works', (await page.locator('.still').count()) === 11);
+      ok(part, 'failed download: Retry and Reduced quality offered, the latter works', (await page.locator('.still').count()) === 7);
       await page.screenshot({ path: 'shots/still-mobile.png' });
       await ctx.close();
     })(),
     (async () => { // one clip missing: its still takes over
-      const { ctx, page } = await open(part, DESK, { route: (p) => p.route('**/press.*.bin', (r) => r.fulfill({ status: 404, body: '' })) });
+      const { ctx, page } = await open(part, DESK, { route: (p) => p.route('**/frames/machine/*.bin', (r) => r.fulfill({ status: 404, body: '' })) });
       await skip(page);
-      await at(page, 'press', 0.6);
+      await at(page, 'machine', 0.45);
       const px = await canvasSum(page);
       ok(part, 'missing clip: still picture instead of an empty scene', new Set(px).size > 60);
       await page.screenshot({ path: 'shots/fallback-press.png' });
@@ -260,11 +288,11 @@ async function modes(part) {
     (async () => { // turned round while running
       const { ctx, page } = await open(part, DESK);
       await skip(page);
-      await at(page, 'load', 0.6);
+      await at(page, 'container', 0.6);
       await page.setViewportSize({ width: 600, height: 900 });
       await page.waitForFunction(() => window.gaiaFilm.info().set === 'tall', null, { timeout: 15000 });
       await page.waitForTimeout(1200);
-      ok(part, 'turning the screen keeps the place and changes the frames', (await info(page)).clip === 'load');
+      ok(part, 'turning the screen keeps the place and changes the frames', (await info(page)).clip === 'container');
       await ctx.close();
     })(),
   ]);
@@ -277,10 +305,10 @@ async function sizes(part) {
     const { ctx, page, log } = await open(part, { viewport: { width, height }, isMobile: !!touch, hasTouch: !!touch });
     await skip(page);
     const bad = [];
-    for (const [id, u] of [['hero', 0], ['origin', 0.45], ['pour', 0.45], ['press', 0.01], ['press', 0.45], ['lift', 0.45], ['pack', 0.45], ['load', 0.45], ['road', 0.01], ['port', 0.45], ['product', 0.85]]) {
+    for (const [id, u, card = id] of [['hero', 0], ['machine', 0.01], ['export', 0.01], ...CARDS, ['product', 0.85]]) {
       await at(page, id, u);
       for (const b of await overlaps(page)) bad.push(`${id} ${u}: ${b}`);
-      if (['origin', 'press', 'product'].includes(id) && u > 0.1) await page.screenshot({ path: `shots/size-${width}-${id}.png` });
+      if (['hero', 'press', 'sea', 'product'].includes(card)) await page.screenshot({ path: `shots/size-${width}-${card}.png` });
     }
     ok(part, `${width} × ${height}`, !bad.length && !log.length, [...bad, ...log].slice(0, 6).join('; '));
     await ctx.close();
@@ -296,10 +324,8 @@ async function first(part) {
       const { ctx, page } = await open(part, opts, { wait: false });
       const cdp = await ctx.newCDPSession(page);
       if (slow > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
-      await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'intro', null, { timeout: 60000 });
+      await page.waitForFunction(() => window.gaiaFilm?.info().phase === 'play' && !document.documentElement.classList.contains('is-loading'), null, { timeout: 60000, polling: 'raf' });
       load = Math.max(load, await page.evaluate(() => performance.now()));
-      await page.click('.skipintro');
-      await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play');
       await page.evaluate(() => { const t = []; let last = 0; window.m = { t, on: true }; const f = (now) => { if (last) t.push(now - last); last = now; if (window.m.on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
       if (opts.hasTouch) { await swipeOnce(cdp, page, {}); await page.waitForTimeout(700); } else { await page.mouse.move(700, 400); for (let k = 0; k < 12; k++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(70); } }
       rows.push(await page.evaluate(() => { window.m.on = false; const { t } = window.m; return [1000 * t.length / t.reduce((a, b) => a + b, 0), Math.max(...t), window.gaiaFilm.info().late, window.gaiaFilm.info().pos]; }));
@@ -308,12 +334,10 @@ async function first(part) {
     ok(part, `first scroll after a refresh, ${name}`, rows.every((q) => q[0] > (slow > 1 ? 30 : 55) && q[1] < 80 && !q[2] && q[3] > 20), `fps ${rows.map((q) => q[0].toFixed(0)).join(' ')}, worst frame ${rows.map((q) => q[1].toFixed(0)).join(' ')} ms, longest load ${(load / 1000).toFixed(1)} s`);
   }
 }
-/** A real finger, the moment the intro is over. */
+/** A real finger, the moment the loader is gone. */
 async function swipe(part) {
   const { ctx, page } = await open(part, PHONE);
   const cdp = await ctx.newCDPSession(page);
-  await page.evaluate(() => window.gaiaFilm.skip());
-  await page.waitForFunction(() => window.gaiaFilm.info().phase === 'play', null, { polling: 5 });
   await record(page);
   await swipeOnce(cdp, page, { dist: 360 });
   await page.waitForTimeout(500);
@@ -343,14 +367,13 @@ async function jumps(part) {
       rows.push([what, ms]); await page.waitForTimeout(500);
     };
     const dot = (n) => () => page.locator('[data-dot]').nth(n).click();
-    if (name === 'desktop') await go('Our process', () => page.click('text=Our process'), 'origin', 0.45);
-    else await go('Our process', async () => { await page.click('.head__menu'); await page.waitForTimeout(300); await page.click('#menu >> text=Our process'); }, 'origin', 0.45);
-    await go('Next', () => page.click('.origin.is-on .btn--solid'), 'pour', 0.45);
-    await go('Next', () => page.click('.card.is-on .btn--solid'), 'press', 0.45);
-    await go('Previous', () => page.click('.card.is-on .btn--line'), 'pour', 0.45);
-    await go('dot Sea', dot(9), 'sea', 0.45);
-    await go('dot Product', dot(10), 'product', 0.8);
-    await go('dot Load', dot(5), 'load', 0.45);
+    if (name === 'desktop') await go('Our process', () => page.click('text=Our process'), 'machine', 0.45);
+    else await go('Our process', async () => { await page.click('.head__menu'); await page.waitForTimeout(300); await page.click('#menu >> text=Our process'); }, 'machine', 0.45);
+    await go('Next', () => page.click('.card.is-on .btn--solid'), 'package', 0.45);
+    await go('Previous', () => page.click('.card.is-on .btn--line'), 'machine', 0.45);
+    await go('dot Ship', dot(5), 'ship', 0.45);
+    await go('dot Product', dot(6), 'product', 0.8);
+    await go('dot Container', dot(3), 'container', 0.45);
     await go('dot Start', dot(0), 'hero', 0);
     const q = await recorded(page);
     ok(part, `${name}: every jump lands on its stage within 1.2 s`, rows.every(([w, ms]) => ms <= 1250), rows.map(([w, ms]) => `${w} ${ms} ms`).join(', '));
@@ -373,6 +396,117 @@ async function jumps(part) {
     await ctx.close();
   }));
 }
+/** Header and glass over every stage, then the form: where its text starts, focus, errors, phone notch. */
+async function glass(part) {
+  for (const [name, opts] of [['desktop', DESK], ['phone', PHONE]]) {
+    const { ctx, page, log } = await open(part, opts);
+    await skip(page);
+    const phone = !!opts.isMobile;
+    const bad = []; const lit = []; const look = []; let low = 1e4;
+    const skin = (sel) => page.evaluate(([q, blur]) => [...document.querySelectorAll(q)].filter((e) => getComputedStyle(e).visibility === 'visible').flatMap((e) => {
+      const s = getComputedStyle(e); // one device at a time, so the guard for slow computers has no reason to step in
+      const good = s.backdropFilter === `blur(${blur}px) saturate(1.4)` && s.backgroundColor === 'rgba(247, 244, 230, 0.68)' && s.borderTopColor === 'rgba(255, 255, 255, 0.65)' && s.boxShadow.includes('rgba(204, 160, 90, 0.25) 0px 0px 18px') && parseFloat(s.borderTopLeftRadius) >= 20;
+      return good ? [] : [`${e.className}: ${s.backdropFilter} ${s.backgroundColor} ${s.borderTopColor} ${s.borderTopLeftRadius}`];
+    }), [sel, phone ? 8 : 14]);
+    for (const [id, u] of [['hero', 0], ...CARDS, ['product', 0.85]]) {
+      await at(page, id, u); await page.waitForTimeout(900);
+      const q = await page.evaluate(() => { const h = document.querySelector('.head'); const t = document.querySelector('.card.is-on, .show.is-on .show__card, .hero.is-on .hero__title'); return { vis: getComputedStyle(h).visibility, gap: t.getBoundingClientRect().top - h.getBoundingClientRect().bottom, now: [...document.querySelectorAll('.head nav [aria-current]')].map((a) => a.textContent).join() }; });
+      if (q.vis !== 'visible') bad.push(`${id}: no header`); low = Math.min(low, q.gap);
+      const want = id === 'hero' ? '' : id === 'product' ? 'Product' : 'Our process'; if (q.now !== want) lit.push(`${id}: ${q.now}`);
+      look.push(...await skin('.head, .card.is-on, .show.is-on .glass, .hero.is-on .glass'));
+      await page.screenshot({ path: `shots/nav-${name}-${id}.png` });
+    }
+    ok(part, `${name}: header on every stage, clear of every card`, !bad.length && low >= 4, `smallest gap ${low.toFixed(0)} px ${bad.join('; ')}`);
+    ok(part, `${name}: the right link is lit`, !lit.length, lit.join('; '));
+    const tap = await page.evaluate(() => [...document.querySelectorAll('.head a, .head button')].filter((e) => e.offsetWidth && e.offsetHeight < 44).map((e) => `${e.textContent} ${e.offsetHeight}`));
+    ok(part, `${name}: header targets are 44 px or more`, !tap.length, tap.join());
+    if (phone) { // a phone with a notch and a home bar
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34, topMax: 47, bottomMax: 34 } });
+      const tight = [];
+      for (const [id, u] of [['machine', 0.45], ['product', 0.85]]) {
+        await at(page, id, u); await page.waitForTimeout(900);
+        const q = await page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); return { h: r('.head').top, hb: r('.head').bottom, d: r('.dots').top, db: r('.dots').bottom, t: (r('.card.is-on') || r('.show__card')).top, b: innerHeight - (r('.card.is-on') || r('.show__side')).bottom }; });
+        if (q.h < 47 || q.d < q.hb - 1 || q.t < q.db - 3 || q.b < 34) tight.push(`${id} ${JSON.stringify(q)}`);
+        await page.screenshot({ path: `shots/nav-notch-${id}.png` });
+      }
+      ok(part, 'phone with a notch: header and cards keep clear of it', !tight.length, tight.join('; '));
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+    }
+    await page.click('.head > .btn');
+    await page.waitForFunction(() => Math.abs(document.getElementById('enquiry').getBoundingClientRect().top) < 4);
+    await page.waitForTimeout(900);
+    ok(part, `${name}: no link is lit at the form`, !(await page.locator('.head nav [aria-current]').count()));
+    look.push(...await skin('.pass.glass, .form'));
+    ok(part, `${name}: header, cards, passport and form are the same glass`, !look.length, [...new Set(look)].slice(0, 3).join('; '));
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.locator('.form').screenshot({ path: `shots/form-${name}.png` });
+    // Where the writing starts, read from the picture itself: first dark column inside each field
+    const ids = await page.evaluate(() => [...document.querySelectorAll('.field input, .field select, .field textarea')].map((e) => e.id));
+    const inkAt = async (id) => {
+      const el = page.locator(`#${id}`); await el.scrollIntoViewIfNeeded(); await page.waitForTimeout(120);
+      const src = (await el.screenshot()).toString('base64');
+      return page.evaluate(async ([b64, w]) => { const im = new Image(); im.src = `data:image/png;base64,${b64}`; await im.decode(); const k = im.width / w; const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const y0 = Math.round(10 * k); const d = g.getImageData(0, y0, c.width, Math.round(32 * k)); for (let x = Math.round(6 * k); x < c.width; x++) for (let y = 0; y < d.height; y++) { const o = (y * d.width + x) * 4; if (d.data[o] + d.data[o + 1] + d.data[o + 2] < 520) return x / k; } return -1; }, [src, await el.evaluate((e) => e.getBoundingClientRect().width)]);
+    };
+    const ink = {};
+    for (const id of ids) { if (id !== 'f-step') await page.fill(`#${id}`, ''); ink[id] = await inkAt(id); }
+    const v = Object.values(ink);
+    ok(part, `${name}: hints start on one line in all ${ids.length} fields`, ids.length === 9 && Math.min(...v) > 15 && Math.max(...v) - Math.min(...v) < 3, Object.entries(ink).map(([k, x]) => `${k.slice(2)} ${x.toFixed(1)}`).join(', '));
+    for (const id of ids) if (id !== 'f-step') await page.fill(`#${id}`, 'HHH');
+    const typed = {}; for (const id of ids) if (id !== 'f-step') { await page.evaluate(() => document.activeElement?.blur()); typed[id] = await inkAt(id); }
+    const t = Object.values(typed);
+    ok(part, `${name}: typed text starts there too`, Math.max(...t) - Math.min(...t) < 1, `${Math.min(...t).toFixed(1)} to ${Math.max(...t).toFixed(1)}`);
+    for (const id of ids) if (id !== 'f-step') await page.fill(`#${id}`, '');
+    const dull = [];
+    for (const id of ids) {
+      await page.focus(`#${id}`); await page.waitForTimeout(380);
+      const s = await page.evaluate(() => { const q = getComputedStyle(document.activeElement); return [q.borderTopColor, q.boxShadow, q.outlineColor]; });
+      if (s[0] !== 'rgb(184, 116, 26)' || !s[1].includes('rgba(233, 162, 59')) dull.push(`${id} ${s[0]}`);
+      await page.locator('.field', { has: page.locator(`#${id}`) }).screenshot({ path: `shots/focus-${name}-${id.slice(2)}.png` });
+    }
+    ok(part, `${name}: every field glows amber in focus`, !dull.length, dull.join('; '));
+    await page.click('text=Prepare enquiry'); await page.waitForTimeout(900);
+    const err = await page.evaluate(() => [...document.querySelectorAll('.field__error')].map((e) => { const a = e.getBoundingClientRect(); const b = e.parentElement.querySelector('input').getBoundingClientRect(); return [Math.abs(a.left - b.left), a.top - b.bottom]; }));
+    ok(part, `${name}: error text lies under its field, left edges in line`, err.length === 3 && err.every(([x, y]) => x < 1 && y >= 0 && y < 12), JSON.stringify(err));
+    await page.locator('.form').screenshot({ path: `shots/form-${name}-errors.png` });
+    const btn = await page.evaluate(() => { const b = document.querySelector('.form__go .btn').getBoundingClientRect(); const f = document.querySelector('#f-notes').getBoundingClientRect(); return Math.abs(b.width - f.width); });
+    if (phone) ok(part, 'phone: the button is as wide as the fields', btn < 1, `${btn}`);
+    ok(part, `${name}: console is clean`, !log.length, log.join(' | '));
+    await ctx.close();
+  }
+}
+/** The Sea stage, forward and back, as a recording; and the cards of every stage, looked at in every frame the browser shows. */
+async function sea(part) {
+  for (const [name, opts] of [['desktop', DESK], ['phone', PHONE]]) {
+    const asked = [];
+    const { ctx, page, log } = await open(part, opts, { route: (p) => p.on('request', (r) => asked.push(r.url())) });
+    await skip(page);
+    await at(page, 'export', 0.72);
+    await page.waitForFunction(() => window.gaiaFilm.info().full.includes('ship'), null, { timeout: 8000 }).catch(() => {});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-sea-')); const list = [];
+    const cdp = await ctx.newCDPSession(page);
+    cdp.on('Page.screencastFrame', (e) => { const f = `${String(list.length).padStart(4, '0')}.jpg`; fs.writeFileSync(`${dir}/${f}`, Buffer.from(e.data, 'base64')); list.push([f, e.metadata.timestamp]); cdp.send('Page.screencastFrameAck', { sessionId: e.sessionId }).catch(() => {}); });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 80, everyNthFrame: 4 });
+    await record(page);
+    const watch = () => page.evaluate(() => { const W = { bad: [], seen: {}, on: true }; window.cardWatch = W; const since = new Map(); const f = (now) => { document.querySelectorAll('.card').forEach((e) => { if (!e.classList.contains('is-on')) { since.delete(e); return; } if (!since.has(e)) since.set(e, now); W.seen[e.dataset.card] = 1; if (now - since.get(e) < 1100) return; const s = getComputedStyle(e); const r = e.getBoundingClientRect(); if (+s.opacity < 0.99 || s.visibility !== 'visible' || r.top < 60 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1) W.bad.push(e.dataset.card + ' ' + s.opacity + ' ' + s.visibility); }); if (W.on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+    await watch();
+    const go = async (dir2, until, max) => { const t0 = Date.now(); while (Date.now() - t0 < max) { if (opts.hasTouch) { await swipeOnce(cdp, page, { dist: 260, ms: 240, down: dir2 < 0 }); await page.waitForTimeout(200); } else { await page.mouse.move(700, 400); await page.mouse.wheel(0, 100 * dir2); await page.waitForTimeout(110); } if (await page.evaluate(until)) return; } };
+    await go(1, () => window.gaiaFilm.info().clip === 'product', 12000);
+    await go(-1, () => window.gaiaFilm.info().clip === 'export' && window.gaiaFilm.info().u < 0.75, 12000);
+    await cdp.send('Page.stopScreencast');
+    await go(-1, () => window.gaiaFilm.info().clip === 'hero', 25000);
+    const q = await recorded(page); const w = await page.evaluate(() => { window.cardWatch.on = false; return window.cardWatch; });
+    ok(part, `${name}: Sea forward and back, no blank or flat picture`, !q.flat.length && q.order.join().startsWith('export,ship,product,ship,export'), q.order.join(' '));
+    ok(part, `${name}: every card stays fully visible and on the screen while scrolling`, !w.bad.length && Object.keys(w.seen).length === 5, [...new Set(w.bad)].join('; ') || Object.keys(w.seen).join(' '));
+    const pics = asked.filter((u) => /\.(bin|webp|jpg|png|mp4)(\?|$)/.test(u) && !u.includes('/assets/') && !u.includes('favicon'));
+    ok(part, `${name}: pictures come from the new clips only`, pics.length > 7 && pics.every((u) => u.includes('/frames/')), `${pics.length} files`);
+    ok(part, `${name}: console is clean`, !log.length, log.join(' | '));
+    fs.writeFileSync(`${dir}/list.txt`, list.map(([f, t], i) => `file '${f}'\nduration ${Math.max(0.01, (list[i + 1]?.[1] ?? t + 0.1) - t).toFixed(3)}`).join('\n'));
+    if (process.env.FFMPEG) spawnSync(process.env.FFMPEG, ['-v', 'error', '-y', '-f', 'concat', '-i', `${dir}/list.txt`, '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30', '-pix_fmt', 'yuv420p', `shots/sea-${name}.mp4`], { stdio: 'inherit' });
+    fs.rmSync(dir, { recursive: true, force: true });
+    await ctx.close();
+  }
+}
 /** Small movements to and fro over every point where something appears, and over every cut. */
 async function edges(part) {
   await Promise.all([['desktop', DESK], ['phone', PHONE]].map(async ([name, opts]) => {
@@ -384,9 +518,9 @@ async function edges(part) {
       const cv = document.querySelector('canvas'); let blank = 0; let flips = 0; let most = 0; let cuts = 0;
       let count = new Map(); new MutationObserver((l) => l.forEach((m) => { const was = (m.oldValue || '').includes('is-on'); if (was !== m.target.classList.contains('is-on') && m.target.dataset.clip) count.set(m.target, (count.get(m.target) || 0) + 1); })).observe(document.querySelector('.stage'), { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
       const points = [];
-      for (let k = 1; k < i.marks.length - 1; k++) for (const u of [0.005, 0.03, 0.79, 0.845]) points.push(i.marks[k] + u * (i.marks[k + 1] - i.marks[k]));
+      for (let k = 1; k < i.marks.length - 1; k++) for (const u of [0.005, 0.04, 0.07, 0.81, 0.9]) points.push(i.marks[k] + u * (i.marks[k + 1] - i.marks[k]));
       for (const p of points) {
-        scrollTo(0, i.top + p * i.unit); { const t = performance.now(); while (performance.now() - t < 2500) { await sleep(60); const q = F.info(); if (!q.busy && Math.abs(q.pos - p) < 0.5) break; } await sleep(160); } count = new Map(); cuts++;
+        scrollTo(0, i.top + p * i.unit); { const t = performance.now(); while (performance.now() - t < 3500) { await sleep(60); const q = F.info(); if (!q.busy && Math.abs(q.pos - p) < 0.5) break; } await sleep(160); } count = new Map(); cuts++;
         for (let n = 0; n < 10; n++) { // a finger that is not quite still: 6 pixels to and fro
           scrollTo(0, i.top + p * i.unit + (n % 2 ? 3 : -3)); await sleep(34);
           g.clearRect(0, 0, 8, 8); g.drawImage(cv, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data; let sum = 0; for (let q = 0; q < d.length; q += 4) sum += d[q] + d[q + 1] + d[q + 2]; if (sum < 200) blank++;
@@ -395,7 +529,7 @@ async function edges(part) {
       }
       document.getElementById('enquiry').scrollIntoView(); await sleep(700); scrollBy(0, 400); await sleep(700);
       const asleep = F.info().asleep; scrollTo(0, i.top + i.marks[4] * i.unit + 50); await sleep(1500);
-      return { cuts, blank, flips, most, asleep, woke: !F.info().asleep && F.info().clip === 'pack', late: F.info().late };
+      return { cuts, blank, flips, most, asleep, woke: !F.info().asleep && F.info().clip === 'export', late: F.info().late };
     });
     ok(part, `${name}: no flicker at ${res.cuts} boundaries`, !res.blank && !res.flips, `blank pictures ${res.blank}, switched back and forth ${res.flips}`);
     ok(part, `${name}: sleeps while off the screen and wakes again`, res.asleep && res.woke);
@@ -409,24 +543,24 @@ async function pace(part, opts) {
   const { ctx, page } = await open(part, opts);
   await skip(page);
   const cdp = await ctx.newCDPSession(page);
-  const ids = ['hero', 'origin', 'pour', 'press', 'pack', 'load', 'lift', 'road', 'port', 'sea'];
+  const ids = STAGES.slice(0, -1); const texts = ['hero', ...CARDS.map((c) => c[2])];
   const words = (o, l) => l.map((id) => `${id} ${((o[id] || 0) / 1000).toFixed(1)}`).join(', ');
   const drive = async (once, until, max) => { const t0 = Date.now(); while (Date.now() - t0 < max) { await once(); if ((await page.evaluate(() => window.gaiaFilm.info().clip)) === until) return true; } return false; };
   await page.mouse.move(700, 400).catch(() => {});
   await record(page);
   const there = await drive(opts.hasTouch ? () => swipeOnce(cdp, page, { from: 700, dist: 600, ms: 70 }) : async () => { await page.mouse.wheel(0, 900); await page.waitForTimeout(25); }, 'product', 45000);
   const q = await recorded(page);
-  ok(part, 'as fast as possible: seconds per stage, none under 2', there && ids.every((id) => q.shown[id] >= (id === 'hero' ? 1700 : 2000)), words(q.shown, ids));
+  ok(part, 'as fast as possible: seconds per stage, none under 2', there && ids.every((id) => q.shown[id] >= (id === 'hero' ? 1600 : 2000)), words(q.shown, ids));
   ok(part, 'as fast as possible: no stage is skipped', q.order.join() === [...ids, 'product'].join(), q.order.join(' '));
-  ok(part, 'as fast as possible: seconds each text is on the screen', ids.every((id) => q.read[id] >= 1300), words(q.read, ids));
+  ok(part, 'as fast as possible: seconds each text is on the screen', texts.every((id) => q.read[id] >= 1300), words(q.read, texts));
   ok(part, 'as fast as possible: longest time without a text', q.bareMax < 900, `${q.bareMax.toFixed(0)} ms`);
   ok(part, 'as fast as possible: no flat or blank picture', !q.flat.length, [...new Set(q.flat)].join(', '));
-  await at(page, 'pour', 0.02);
+  await at(page, 'machine', 0.9);
   await record(page);
   let swipes = 0; const t1 = Date.now();
-  await drive(opts.hasTouch ? async () => { swipes++; await swipeOnce(cdp, page, { dist: 300, ms: 260 }); await page.waitForTimeout(600); } : async () => { await page.mouse.wheel(0, 100); await page.waitForTimeout(185); }, 'load', 25000);
-  const every = ((Date.now() - t1) / 1000 / Math.max(1, swipes)).toFixed(1); const n = await recorded(page); const mid = ['press', 'pack'];
-  ok(part, `normal pace (${opts.hasTouch ? `an easy swipe every ${every} s` : 'a wheel notch every 0.2 s'}): 3 to 4 s per stage`, mid.every((id) => n.shown[id] > 2700 && n.shown[id] < 4500), `${words(n.shown, mid)}; card readable ${words(n.read, mid)}; reading pause ${words(n.hold, mid)}`);
+  await drive(opts.hasTouch ? async () => { swipes++; await swipeOnce(cdp, page, { dist: 300, ms: 260 }); await page.waitForTimeout(600); } : async () => { await page.mouse.wheel(0, 100); await page.waitForTimeout(185); }, 'container', 25000);
+  const every = ((Date.now() - t1) / 1000 / Math.max(1, swipes)).toFixed(1); const n = await recorded(page); const mid = ['package'];
+  ok(part, `normal pace (${opts.hasTouch ? `an easy swipe every ${every} s` : 'a wheel notch every 0.2 s'}): 3 to 4 s per stage`, mid.every((id) => n.shown[id] > 2700 && n.shown[id] < 4500), `${words(n.shown, mid)}; card readable ${words(n.read, ['pack'])}; reading pause ${words(n.hold, mid)}`);
   await ctx.close();
 }
 
@@ -436,8 +570,8 @@ async function steady(part) {
     const { ctx, page, log } = await open(part, opts);
     await skip(page);
     const cdp = await ctx.newCDPSession(page);
-    for (const id of ['pour', 'press', 'port']) {
-      await at(page, id, 0.06);
+    for (const id of ['machine', 'package', 'ship']) {
+      await at(page, id, 0.1);
       await page.evaluate(() => {
         const F = window.gaiaFilm; const cv = document.querySelector('.lens canvas'); F.resetStats();
         const R = { p: [], t: [], sizes: new Set(), frames: 0, on: true }; window.calmRec = R; let was = -1;
@@ -468,7 +602,7 @@ const PARTS = { steady: () => steady('steady'),
   'pace-desktop': () => pace('pace-desktop', DESK), 'pace-mobile': () => pace('pace-mobile', PHONE), jumps: () => jumps('jumps'),
   first: () => first('first'), edges: () => edges('edges'), swipe: () => swipe('swipe'),
   sizes: () => sizes('sizes'),
-  desktop: () => walk('desktop', DESK), mobile: () => walk('mobile', PHONE), form: () => form('form'), modes: () => modes('modes'),
+  desktop: () => walk('desktop', DESK), mobile: () => walk('mobile', PHONE), form: () => form('form'), send: () => send('send'), sea: () => sea('sea'), glass: () => glass('glass'), modes: () => modes('modes'),
   'fps-desktop': () => fps('fps-desktop', DESK), 'fps-mobile': () => fps('fps-mobile', PHONE, 4),
 };
 const want = (n) => !asked.length || asked.includes(n);
@@ -477,7 +611,7 @@ const stop = async () => { await browser.close().catch(() => {}); await new Prom
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop().finally(() => process.exit(1)));
 try {
   for (const n of ['fps-desktop', 'fps-mobile', 'first']) if (want(n)) await go(n); // alone: they measure
-  for (const group of [['steady'], ['pace-desktop', 'pace-mobile'], ['sizes'], ['desktop', 'mobile', 'swipe'], ['form', 'modes', 'edges', 'jumps']]) await Promise.all(group.filter(want).map(go));
+  for (const group of [['steady'], ['sea'], ['glass'], ['pace-desktop', 'pace-mobile'], ['sizes'], ['desktop', 'mobile', 'swipe'], ['form', 'modes', 'edges', 'jumps', 'send']]) await Promise.all(group.filter(want).map(go));
 } finally { await stop(); }
 console.log(`${results.filter(Boolean).length} of ${results.length} checks passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

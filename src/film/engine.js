@@ -1,4 +1,4 @@
-import { clips, lengths, PACE } from '../data/content.js';
+import { cards, clips, lengths, PACE } from '../data/content.js';
 import { createPlayer } from './player.js';
 import { loadManifest, loadSet, loadFull, setFor } from './load.js';
 
@@ -17,7 +17,7 @@ import { loadManifest, loadSet, loadFull, setFor } from './load.js';
  */
 const LERP = 0.12; // the one smoothing: share of the way done per 1/60 s
 const DAMP = -Math.log(1 - LERP) * 60;
-const FASTEST = 2.15; // seconds a stage takes at the very least
+const FASTEST = 2.15; // seconds a stage with one card takes at the very least. Longer stages take longer: the speed limit is the same
 const LEAD = 0.34; // share of a stage
 const COAST = 0.42; // seconds: how a swipe runs out
 const GLIDE = 1150; // ms: longest move of a dot, Next or Previous
@@ -27,7 +27,7 @@ const inOut = (k) => 0.5 - Math.cos(Math.PI * k) / 2;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const next = () => new Promise((ok) => requestAnimationFrame(ok));
 
-export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }) {
+export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip, onPage }) {
   const html = document.documentElement;
   const touch = window.matchMedia('(pointer: coarse)').matches;
   const phone = Math.min(window.innerWidth, window.innerHeight) < 700;
@@ -36,9 +36,10 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
   const marks = []; // where each stage starts, in % of the screen height
   let vh = [];
   let LENGTH = 1;
+  let one = 210; // length of a stage with one card: the measure for speed limits and jumps
   const beats = [...stage.querySelectorAll('[data-clip]')].map((el) => ({
-    el, clip: clips.findIndex((c) => c.id === el.dataset.clip), a: +el.dataset.in, b: +el.dataset.out, on: false,
-    from: 0, to: 0, rail: [...el.querySelectorAll('[data-step]')], step: -1, steps: clips.find((c) => c.id === el.dataset.clip).steps,
+    el, clip: clips.findIndex((c) => c.id === el.dataset.clip), a: +el.dataset.in, b: +el.dataset.out, on: false, abs: 'abs' in el.dataset,
+    from: 0, to: 0, rail: [...el.querySelectorAll('[data-step]')], step: -1, steps: cards.find((c) => c.id === el.dataset.card)?.steps,
   }));
   let tallNow = null;
   /** Stage lengths differ between upright and wide screens. */
@@ -46,19 +47,24 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     if (tall === tallNow) return;
     tallNow = tall;
     vh = lengths(tall);
+    one = PACE[tall ? 'tall' : 'wide'].single;
     marks.length = 0;
     marks.push(0);
     vh.forEach((n) => marks.push(marks[marks.length - 1] + n));
     LENGTH = marks[clips.length];
-    beats.forEach((b) => { b.from = marks[b.clip] + b.a * vh[b.clip]; b.to = b.b >= 1 ? 1e9 : marks[b.clip] + b.b * vh[b.clip]; });
+    beats.forEach((b) => { const k = b.abs ? 1 : vh[b.clip]; b.from = marks[b.clip] + b.a * k; b.to = !b.abs && b.b >= 1 ? 1e9 : marks[b.clip] + b.b * k; });
   }
-  // A smooth curve through the points of PACE.scene, with the same speed on both sides of every cut: no lurch anywhere
-  const S = PACE.scene;
-  const rise = S.slice(1).map((p, k) => (p[1] - S[k][1]) / (p[0] - S[k][0]));
-  const slope = S.map((_, k) => (k === 0 || k === S.length - 1 ? 1 : (2 * rise[k - 1] * rise[k]) / (rise[k - 1] + rise[k])));
+  // A smooth curve through the points of `scene`: no lurch anywhere
+  const slopes = clips.map(({ scene: S }) => {
+    if (!S) return null;
+    const rise = S.slice(1).map((p, k) => (p[1] - S[k][1]) / (p[0] - S[k][0]));
+    return S.map((_, k) => (k === 0 || k === S.length - 1 ? 1 : (2 * rise[k - 1] * rise[k]) / (rise[k - 1] + rise[k])));
+  });
   /** Place in the scroll of a stage -> place in its clip. */
   function scene(i, u) {
-    if (i === 0 || i === clips.length - 1) return u;
+    const S = clips[i].scene;
+    if (!S) return u;
+    const slope = slopes[i];
     let k = 0;
     while (u > S[k + 1][0] && k < S.length - 2) k++;
     const h = S[k + 1][0] - S[k][0];
@@ -69,7 +75,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
   const bar = stage.querySelector('[data-bar]');
   const cue = stage.querySelector('[data-cue]');
 
-  let phase = 'load'; // load | intro | play | dead
+  let phase = 'load'; // load | play | dead
   let raf = 0;
   let last = 0;
   let unit = 1; // pixels per 1 % of screen height
@@ -85,8 +91,6 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
   let calm = 9;
   let settle = 1;
   let tween = null;
-  let introAt = 0;
-  let introDone = null;
   let manifest = null;
   let swapping = false;
   let jumping = false;
@@ -95,6 +99,17 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
   let ticks = 0; // measured while scrolling
   let tickMs = 0;
   let worst = 0;
+  // Blurring what is behind the glass costs time. Once scrolling has been below 30 fps twice in a row, cards and header are
+  // plain and nearly solid, and stay so: going back to glass at every stop would look like flicker
+  const glass = { n: 0, ms: 0, bad: 0, plain: false };
+  function frost(real) {
+    if (glass.plain || real > 250) return;
+    glass.ms += real;
+    if (++glass.n < 20) return;
+    glass.bad = (1000 * glass.n) / glass.ms < 30 ? glass.bad + 1 : 0;
+    glass.n = glass.ms = 0;
+    if (glass.bad > 1) { glass.plain = true; html.classList.add('is-plain'); }
+  }
 
   /* ---------- Size. The address bar of a phone sliding away is not a new size ---------- */
   let wide = 0;
@@ -178,9 +193,20 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
       player.ready(f, f, undefined, true).then(() => player.thaw(350));
     }
   }
+  /** Place in the clip (0..1) at x % after the start of stage i. */
+  function place(i, x) {
+    const a = i > 0 ? PACE.cut : 0;
+    const b = vh[i] - (i < clips.length - 1 ? PACE.cut : 0);
+    return clamp(scene(i, clamp((x - a) / (b - a), 0, 1)), 0, 1);
+  }
   function frameAt(v) {
     find(v);
-    return first[wi] + clamp(scene(wi, wu), 0, 1) * (many[wi] - 1);
+    const x = wu * vh[wi];
+    const F = PACE.cut;
+    // Around a change of stage: between the last picture of one clip and the first of the next, which player.js fades
+    if (wi > 0 && x < F) return first[wi] - 0.5 + (0.5 * x) / F;
+    if (wi < clips.length - 1 && x > vh[wi] - F) return first[wi] + many[wi] - 1 + (0.5 * (x - vh[wi] + F)) / F;
+    return first[wi] + place(wi, x) * (many[wi] - 1);
   }
 
   let barAt = -1;
@@ -200,7 +226,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
       }
       if (on && b.rail.length) {
         // The step the picture shows, not a share of the scrolling
-        const p = i === b.clip ? scene(i, wu) : 0;
+        const p = i === b.clip ? place(i, wu * vh[i]) : 0;
         let s = 0;
         while (s < b.steps.length - 1 && p >= b.steps[s + 1] + (b.step > s ? -0.008 : 0.008)) s++;
         if (s !== b.step) {
@@ -250,14 +276,6 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     const dt = clamp((now - last) / 1000, 0.001, 0.05);
     const real = now - last;
     last = now;
-    if (phase === 'intro') {
-      const s = player.start('intro');
-      // Time only runs on while the next picture is ready: the intro waits rather than skips
-      if (player.has(s.at + Math.floor(introAt) + 1)) introAt += dt * 24;
-      player.seek(s.at + Math.min(s.n - 1, Math.floor(introAt)));
-      if (introAt >= s.n - 1) introDone?.();
-      return;
-    }
     if (phase !== 'play') return;
     const before = pos;
     const y = window.scrollY;
@@ -278,14 +296,14 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
       if (!mine && (pos >= LENGTH ? goal >= LENGTH : goal > LENGTH + 100)) pos = goal; // the film is not on the screen
       else {
         find(pos);
-        const most = (pos >= LENGTH && gap > 0 ? 700 : vh[wi] / FASTEST) * dt;
+        const most = (pos >= LENGTH && gap > 0 ? 700 : Math.min(vh[wi], one) / FASTEST) * dt;
         pos += Math.abs(gap) < 0.02 ? gap : clamp(gap * (1 - Math.exp(-dt * DAMP)), -most, most);
         if (mine) write(pos);
         else {
-          const lead = LEAD * vh[wi];
+          const lead = LEAD * one;
           if (now - nativeAt < 1200) { // a fling that began below the film: brake it
             if (Math.abs(gap) > lead) write(pos + Math.sign(gap) * lead);
-          } else if (Math.abs(gap) > 1.3 * vh[wi] && now - stillAt > 140) dissolve(clamp(goal, 0, LENGTH)); // scroll bar: go there
+          } else if (Math.abs(gap) > 1.3 * one && now - stillAt > 140) dissolve(clamp(goal, 0, LENGTH)); // scroll bar: go there
         }
       }
     }
@@ -298,7 +316,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     player.seek(f, jumping ? 0 : (Math.abs(move) / dt / vh[wi]) * many[wi]);
     paintHtml(pos);
     if (arrived.length && !jumping && !tween) exchange(calm > 0.45);
-    if (calm === 0) { govern(real); ticks++; tickMs += real; if (real > worst) worst = real; }
+    if (calm === 0) { frost(real); govern(real); ticks++; tickMs += real; if (real > worst) worst = real; }
     else if (slow.want !== slow.at && calm > 0.4) { slow.at = slow.want; player.quality(STEPS[slow.at]); }
   }
 
@@ -308,7 +326,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     if (tween) { tween = null; stage.classList.remove('is-gliding'); }
     if (!mine) { mine = true; goal = pos; }
     find(pos);
-    const lead = pos >= LENGTH - 1 ? 160 : LEAD * vh[wi];
+    const lead = pos >= LENGTH - 1 ? 160 : LEAD * one;
     const end = pos > LENGTH - 80 ? (html.scrollHeight - window.innerHeight - top) / unit : LENGTH + 80;
     goal = clamp(clamp(goal + d, pos - lead, pos + lead), 0, end);
     wake();
@@ -351,7 +369,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     const way = e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey) ? 1 : e.key === 'PageUp' || e.key === ' ' ? -1 : 0;
     if (!way) return;
     e.preventDefault();
-    if (!e.repeat && !tween) api.goTo(Math.max(0, clip + way));
+    if (!e.repeat && !tween) onPage(way, pos);
   }
 
   /* ---------- Jumps. Next door the film glides; further away the old picture dissolves into the new one ---------- */
@@ -379,7 +397,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     coast = 0;
     mine = true;
     stage.classList.add('is-gliding'); // no giant word while passing
-    tween = { from: pos, to: v, t0: performance.now(), ms: clamp(450 + (Math.abs(v - pos) / vh[1]) * 700, 450, GLIDE), done: () => { stage.classList.remove('is-gliding'); done?.(); } };
+    tween = { from: pos, to: v, t0: performance.now(), ms: clamp(450 + (Math.abs(v - pos) / one) * 700, 450, GLIDE), done: () => { stage.classList.remove('is-gliding'); done?.(); } };
     wake();
   }
 
@@ -395,8 +413,8 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
     /** Loads and decodes everything the start needs. progress(share, words) is called with finished work only. */
     async load(progress) {
       const done = { film: 0, fonts: 0, warm: 0, first: 0 };
-      let words = 'Origin';
-      const named = (id) => (id === 'intro' ? 'Start' : clips.find((c) => c.id === id)?.nav || 'Start');
+      let words = 'Start';
+      const named = (id) => clips.find((c) => c.id === id)?.nav || 'Start';
       const tell = () => progress(done.film * 0.7 + done.fonts * 0.02 + done.warm * 0.23 + done.first * 0.05, words);
       manifest = await loadManifest();
       const fonts = Promise.all(['400 40px Anton', '500 16px "Figtree Variable"', '700 16px "Figtree Variable"'].map((f) => document.fonts.load(f))).then(() => { done.fonts = 1; tell(); }, () => { done.fonts = 1; });
@@ -415,48 +433,43 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
       for (const [el, e, fn] of LISTEN) el.addEventListener(e, fn, { passive: el === window && e !== 'keydown' });
       io.observe(stage);
     },
-    /** Plays the intro once. Its last picture is the first one of the hero. */
-    async intro() {
-      phase = 'intro';
-      sharpen(); // the intro lasts long enough for the first stages
-      wake();
-      onPhase('intro');
-      await new Promise((ok) => { introDone = ok; });
-      introDone = null;
-      await this.open();
-    },
-    skip() { introDone?.('skip'); },
-    async open() {
-      phase = 'open';
-      player.freeze(); // after "Skip intro" the picture dissolves into the hero
-      wake();
+    /** Everything is loaded: the film answers to scrolling from here on. */
+    open() {
+      if (phase === 'dead') return;
       goal = pos = 0;
       window.scrollTo(0, 0);
       wrote = 0;
-      const f = player.start('hero').at;
-      await player.ready(f, f + (phone ? 8 : 12));
-      player.seek(f);
       measure(true);
-      await next();
       phase = 'play';
       onPhase('play');
       paintHtml(0);
-      player.thaw(420);
+      wake();
       sharpen();
     },
-    /** i: clip number; clips.length is the enquiry form. */
-    goTo(i, after) {
+    /** Resolves once the page runs evenly, so that the work of starting up is over before the loader goes. */
+    async settled() {
+      const t0 = performance.now();
+      let was = t0;
+      for (let good = 0; good < 12 && was - t0 < 2000;) {
+        await next();
+        const now = performance.now();
+        good = now - was < 34 ? good + 1 : 0;
+        was = now;
+      }
+    },
+    /** i: clip number, u: place in it (0..1); clips.length is the enquiry form. */
+    goTo(i, u, after) {
       if (phase !== 'play' || jumping) return;
       const away = pos > LENGTH + 60; // reading the form
       if (i >= clips.length) {
         const el = document.getElementById('enquiry');
         const v = (el.getBoundingClientRect().top + window.scrollY - top) / unit;
-        if (away || v - pos < 1.6 * vh[1]) { glide(v, after); return; }
+        if (away || v - pos < 1.6 * one) { glide(v, after); return; }
         stage.classList.add('is-leaving'); // the scene stays while the form comes up over it
         dissolve(LENGTH).then(() => glide(v, () => { stage.classList.remove('is-leaving'); after?.(); }));
         return;
       }
-      const v = marks[i] + vh[i] * clips[i].rest;
+      const v = marks[i] + vh[i] * u;
       if (away) {
         const cut = () => { goal = pos = v; mine = true; coast = 0; tween = null; write(v); seen = true; player.seek(Math.round(frameAt(v))); paintHtml(v); wake(); };
         player.ready(Math.round(frameAt(v)), Math.round(frameAt(v))).then(() => { // one cross-fade from the form to the film
@@ -465,7 +478,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
         });
         return;
       }
-      if (Math.abs(v - pos) < 1.35 * vh[i]) glide(v, after);
+      if (Math.abs(v - pos) < 1.35 * one) glide(v, after);
       else dissolve(v).then(after);
     },
     /** For the checks in scripts/. */
@@ -473,7 +486,7 @@ export function createFilm({ canvas, over, hold, track, stage, onPhase, onClip }
       const shown = player.set ? frameAt(pos) : 0;
       const frame = Math.round(shown);
       find(pos);
-      return { phase, pos, goal, busy: jumping || !!tween, clip: clips[clip]?.id, u: wu, frame, mix: player.mix, vh, intro: introAt, scale: player.scale, set: player.set?.name, ...player.stats, sharp: full.size, step: slow.at, canvas: `${canvas.width}x${canvas.height}`, fps: ticks ? (1000 * ticks) / tickMs : 0, worst, full: [...full], asleep: !raf, marks, unit, top };
+      return { phase, pos, goal, busy: jumping || !!tween, clip: clips[clip]?.id, u: wu, frame, mix: player.mix, vh, plain: glass.plain, scale: player.scale, set: player.set?.name, ...player.stats, sharp: full.size, step: slow.at, canvas: `${canvas.width}x${canvas.height}`, fps: ticks ? (1000 * ticks) / tickMs : 0, worst, full: [...full], asleep: !raf, marks, unit, top };
     },
     resetStats() { ticks = tickMs = worst = 0; player.stats.late = player.stats.drawn = player.stats.smallShown = 0; },
     destroy() {
